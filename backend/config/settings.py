@@ -36,7 +36,8 @@ SECRET_KEY = os.getenv(
 )
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.getenv("DJANGO_DEBUG", "true").lower() in {"1", "true", "yes"}
+# Defaults to False; set DJANGO_DEBUG=true explicitly in local .env only.
+DEBUG = os.getenv("DJANGO_DEBUG", "false").strip().lower() == "true"
 
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
 

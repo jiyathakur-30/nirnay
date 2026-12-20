@@ -71,8 +71,8 @@ OSRM_BASE_URL=http://127.0.0.1:5000
 
 Optional local/configurable variables (defaults shown from [backend/config/settings.py](backend/config/settings.py)):
 - `DJANGO_SECRET_KEY` (override outside local dev)
-- `DJANGO_DEBUG` (default `true` for local dev)
-- `DEMO_USER_PASSWORD` (required when `DJANGO_DEBUG=false`; when `true` and unset, `seed_demo` uses local-only default `nirnay-local-demo-only`)
+- `DJANGO_DEBUG` (defaults to `false`; set explicitly to `true` in local `.env` only)
+- `DEMO_USER_PASSWORD` (required when `DJANGO_DEBUG` is not `true`; local-only fallback `nirnay-local-demo-only` applies only when `DJANGO_DEBUG=true`)
 - `OSRM_TIMEOUT_SECONDS` (default `5.0`)
 - `CAPACITY_FLAG_THRESHOLD` (default `2`), `CAPACITY_FLAG_WINDOW_MINUTES` (default `30`), `SOFT_HOLD_ADVISORY_THRESHOLD` (default `1`)
 
@@ -147,7 +147,7 @@ NIRNAY binds PostgreSQL to `127.0.0.1:5434` and OSRM to `127.0.0.1:5000` to avoi
 | `crew` | `CREW` | Assigned `AMB-01` — structured `HEAVY_BLEEDING` & clinical diversion events |
 | `admin` | `ADMIN` | All demo records, audit timeline, Django admin |
 
-Never hardcode credentials in frontend source. Passwords are read from `DEMO_USER_PASSWORD` (or the local-only dev fallback when `DJANGO_DEBUG=true`).
+Never hardcode credentials in frontend source. Passwords are read from `DEMO_USER_PASSWORD` (the local-only fallback applies only when `DJANGO_DEBUG=true`).
 
 ---
 
