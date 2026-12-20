@@ -191,7 +191,7 @@ NIRNAY binds PostgreSQL to `127.0.0.1:5434` and OSRM to `127.0.0.1:5000` to avoi
 | `crew` | `CREW` | Assigned `AMB-01` — structured `HEAVY_BLEEDING` & clinical diversion events |
 | `admin` | `ADMIN` | All demo records, audit timeline, Django admin |
 
-Copy `.env.example` to `.env`: `seed_demo` creates all 15 accounts using `DEMO_USER_PASSWORD`. With `DJANGO_DEBUG=true` and no `DEMO_USER_PASSWORD` set, the local-only fallback (`nirnay-local-demo-only`) is used. Never hardcode credentials in frontend source.
+Local demo password = the `DEMO_USER_PASSWORD` value in your `.env` (copied from `.env.example`). Copy `.env.example` to `.env`: `seed_demo` creates all 15 accounts using `DEMO_USER_PASSWORD`. With `DJANGO_DEBUG=true` and no `DEMO_USER_PASSWORD` set, the local-only fallback (`nirnay-local-demo-only`) is used. Never hardcode credentials in frontend source.
 
 ---
 
