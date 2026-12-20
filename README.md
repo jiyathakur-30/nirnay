@@ -221,6 +221,8 @@ See [docs/spec_acceptance_checklist.md](docs/spec_acceptance_checklist.md) for t
 ## Limitations & Future Scope
 
 - **No real-time feeds:** No live traffic, weather/monsoon waterlogging, live GPS, or hospital HIS/bed-management integration.
+- **Illustrative evaluation only:** The reported evaluation gain depends on the assumed 8-minute refusal penalty and the 40 seeded scenarios, so results are illustrative only (including the 5 losses against B3).
+- **Desktop-first UI:** Desktop-first layout (`1440×900` screenshots); mobile layout has not been verified.
 - **Uncalibrated parameters:** All weights, decay constants, penalty (`8 min`), switch margin (`3 min`), readiness mappings, and `heavy_bleeding` escalation rules in [config/default_v1.json](config/default_v1.json) are configurable prototype assumptions ([docs/phase0_decisions.md](docs/phase0_decisions.md)).
 - **Pre-pilot governance gates:** Real patient data ingestion requires configurable retention, legal/DPDP review, TLS/production secret management, hospital MOUs, clinical governance, and empirical calibration on historical dispatch records.
 - **Future scope (P2):** Additional deterioration scenarios, multi-corridor calibration with empirical Mumbai travel times, external push notifications, and clinician-reviewed capability profiles.
