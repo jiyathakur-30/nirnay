@@ -1,0 +1,16 @@
+.git
+.gitignore
+.venv
+.env
+.env.*
+!.env.example
+__pycache__
+*.pyc
+.pytest_cache
+frontend/node_modules
+frontend/dist
+data/osrm
+sim/results
+docs/screenshots
+backend/staticfiles
+*.log
