@@ -39,6 +39,7 @@ No PostGIS, Celery, Redis, or WebSockets are used.
 Prerequisites: **Python 3.12**, **Node 20+**, **Docker** (with Compose v2) and a local `.env` + `data/osrm/` extract.
 
 ```bash
+git clone https://github.com/jiyathakur-30/nirnay.git && cd nirnay
 docker compose up -d
 python backend/manage.py migrate
 python backend/manage.py seed_demo
@@ -163,7 +164,7 @@ NIRNAY binds PostgreSQL to `127.0.0.1:5434` and OSRM to `127.0.0.1:5000` to avoi
 | `crew` | `CREW` | Assigned `AMB-01` — structured `HEAVY_BLEEDING` & clinical diversion events |
 | `admin` | `ADMIN` | All demo records, audit timeline, Django admin |
 
-Never hardcode credentials in frontend source. Passwords are read from `DEMO_USER_PASSWORD` (the local-only fallback applies only when `DJANGO_DEBUG=true`).
+Copy `.env.example` to `.env`: `seed_demo` creates all 15 accounts using `DEMO_USER_PASSWORD`. With `DJANGO_DEBUG=true` and no `DEMO_USER_PASSWORD` set, the local-only fallback (`nirnay-local-demo-only`) is used. Never hardcode credentials in frontend source.
 
 ---
 
