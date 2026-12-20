@@ -1,0 +1,2208 @@
+{
+  "source": "self-hosted OSRM (http://127.0.0.1:5000), BBBike Bombay.osm.pbf (2026-12-19)",
+  "eta_disclaimer": "Static free-flow OSM road estimates; no live traffic.",
+  "pickup_count": 40,
+  "hospital_count": 12,
+  "scenarios": {
+    "S01": {
+      "label": "Colaba Causeway",
+      "pickup_lat": 18.922,
+      "pickup_lon": 72.8315,
+      "routes": {
+        "H01": {
+          "eta_minutes": 11.7383,
+          "distance_meters": 9946.3
+        },
+        "H02": {
+          "eta_minutes": 15.44,
+          "distance_meters": 14284.3
+        },
+        "H03": {
+          "eta_minutes": 9.5833,
+          "distance_meters": 6697.2
+        },
+        "H04": {
+          "eta_minutes": 8.8783,
+          "distance_meters": 5605.3
+        },
+        "H05": {
+          "eta_minutes": 4.5333,
+          "distance_meters": 2702.8
+        },
+        "H06": {
+          "eta_minutes": 7.5567,
+          "distance_meters": 4924.6
+        },
+        "H07": {
+          "eta_minutes": 15.9717,
+          "distance_meters": 14146.8
+        },
+        "H08": {
+          "eta_minutes": 19.8717,
+          "distance_meters": 17446.1
+        },
+        "H09": {
+          "eta_minutes": 29.625,
+          "distance_meters": 26141.9
+        },
+        "H10": {
+          "eta_minutes": 25.8667,
+          "distance_meters": 22530.6
+        },
+        "H11": {
+          "eta_minutes": 32.2317,
+          "distance_meters": 33616.6
+        },
+        "H12": {
+          "eta_minutes": 22.7117,
+          "distance_meters": 21432.7
+        }
+      }
+    },
+    "S02": {
+      "label": "Nariman Point",
+      "pickup_lat": 18.926,
+      "pickup_lon": 72.8235,
+      "routes": {
+        "H01": {
+          "eta_minutes": 11.175,
+          "distance_meters": 9874.4
+        },
+        "H02": {
+          "eta_minutes": 14.8767,
+          "distance_meters": 14212.4
+        },
+        "H03": {
+          "eta_minutes": 8.8033,
+          "distance_meters": 6256.6
+        },
+        "H04": {
+          "eta_minutes": 8.315,
+          "distance_meters": 5533.4
+        },
+        "H05": {
+          "eta_minutes": 3.7533,
+          "distance_meters": 2262.2
+        },
+        "H06": {
+          "eta_minutes": 6.955,
+          "distance_meters": 4628.5
+        },
+        "H07": {
+          "eta_minutes": 15.4083,
+          "distance_meters": 14075.0
+        },
+        "H08": {
+          "eta_minutes": 19.1817,
+          "distance_meters": 17815.8
+        },
+        "H09": {
+          "eta_minutes": 29.0617,
+          "distance_meters": 26070.0
+        },
+        "H10": {
+          "eta_minutes": 25.3033,
+          "distance_meters": 22458.7
+        },
+        "H11": {
+          "eta_minutes": 31.6683,
+          "distance_meters": 33544.7
+        },
+        "H12": {
+          "eta_minutes": 22.1483,
+          "distance_meters": 21360.8
+        }
+      }
+    },
+    "S03": {
+      "label": "Churchgate",
+      "pickup_lat": 18.9352,
+      "pickup_lon": 72.8277,
+      "routes": {
+        "H01": {
+          "eta_minutes": 10.015,
+          "distance_meters": 8914.5
+        },
+        "H02": {
+          "eta_minutes": 13.7167,
+          "distance_meters": 13252.5
+        },
+        "H03": {
+          "eta_minutes": 7.365,
+          "distance_meters": 5266.8
+        },
+        "H04": {
+          "eta_minutes": 7.155,
+          "distance_meters": 4573.5
+        },
+        "H05": {
+          "eta_minutes": 2.315,
+          "distance_meters": 1272.5
+        },
+        "H06": {
+          "eta_minutes": 5.5167,
+          "distance_meters": 3638.7
+        },
+        "H07": {
+          "eta_minutes": 14.2483,
+          "distance_meters": 13115.1
+        },
+        "H08": {
+          "eta_minutes": 18.0183,
+          "distance_meters": 17032.1
+        },
+        "H09": {
+          "eta_minutes": 27.9017,
+          "distance_meters": 25110.1
+        },
+        "H10": {
+          "eta_minutes": 24.1433,
+          "distance_meters": 21498.8
+        },
+        "H11": {
+          "eta_minutes": 30.5083,
+          "distance_meters": 32584.8
+        },
+        "H12": {
+          "eta_minutes": 20.9883,
+          "distance_meters": 20400.9
+        }
+      }
+    },
+    "S04": {
+      "label": "CST / Fort",
+      "pickup_lat": 18.94,
+      "pickup_lon": 72.8355,
+      "routes": {
+        "H01": {
+          "eta_minutes": 9.8717,
+          "distance_meters": 8161.1
+        },
+        "H02": {
+          "eta_minutes": 13.5733,
+          "distance_meters": 12499.1
+        },
+        "H03": {
+          "eta_minutes": 7.8483,
+          "distance_meters": 5380.5
+        },
+        "H04": {
+          "eta_minutes": 7.0117,
+          "distance_meters": 3820.1
+        },
+        "H05": {
+          "eta_minutes": 3.7783,
+          "distance_meters": 1827.7
+        },
+        "H06": {
+          "eta_minutes": 6.1933,
+          "distance_meters": 3653.1
+        },
+        "H07": {
+          "eta_minutes": 14.105,
+          "distance_meters": 12361.7
+        },
+        "H08": {
+          "eta_minutes": 18.005,
+          "distance_meters": 15660.9
+        },
+        "H09": {
+          "eta_minutes": 27.7583,
+          "distance_meters": 24356.7
+        },
+        "H10": {
+          "eta_minutes": 24.0,
+          "distance_meters": 20745.4
+        },
+        "H11": {
+          "eta_minutes": 30.365,
+          "distance_meters": 31831.4
+        },
+        "H12": {
+          "eta_minutes": 20.845,
+          "distance_meters": 19647.5
+        }
+      }
+    },
+    "S05": {
+      "label": "Marine Drive",
+      "pickup_lat": 18.944,
+      "pickup_lon": 72.8232,
+      "routes": {
+        "H01": {
+          "eta_minutes": 9.1917,
+          "distance_meters": 7679.8
+        },
+        "H02": {
+          "eta_minutes": 12.8933,
+          "distance_meters": 12017.7
+        },
+        "H03": {
+          "eta_minutes": 6.1233,
+          "distance_meters": 4143.1
+        },
+        "H04": {
+          "eta_minutes": 6.3317,
+          "distance_meters": 3338.7
+        },
+        "H05": {
+          "eta_minutes": 2.8983,
+          "distance_meters": 1537.5
+        },
+        "H06": {
+          "eta_minutes": 4.0133,
+          "distance_meters": 2485.9
+        },
+        "H07": {
+          "eta_minutes": 13.425,
+          "distance_meters": 11880.3
+        },
+        "H08": {
+          "eta_minutes": 16.725,
+          "distance_meters": 14802.5
+        },
+        "H09": {
+          "eta_minutes": 27.0783,
+          "distance_meters": 23875.4
+        },
+        "H10": {
+          "eta_minutes": 23.32,
+          "distance_meters": 20264.0
+        },
+        "H11": {
+          "eta_minutes": 29.685,
+          "distance_meters": 31350.0
+        },
+        "H12": {
+          "eta_minutes": 20.165,
+          "distance_meters": 19166.1
+        }
+      }
+    },
+    "S06": {
+      "label": "Girgaon Chowpatty",
+      "pickup_lat": 18.9545,
+      "pickup_lon": 72.8125,
+      "routes": {
+        "H01": {
+          "eta_minutes": 11.1217,
+          "distance_meters": 9329.1
+        },
+        "H02": {
+          "eta_minutes": 14.8233,
+          "distance_meters": 13667.1
+        },
+        "H03": {
+          "eta_minutes": 8.0533,
+          "distance_meters": 5792.5
+        },
+        "H04": {
+          "eta_minutes": 8.2617,
+          "distance_meters": 4988.1
+        },
+        "H05": {
+          "eta_minutes": 4.8283,
+          "distance_meters": 3186.8
+        },
+        "H06": {
+          "eta_minutes": 5.9433,
+          "distance_meters": 4135.3
+        },
+        "H07": {
+          "eta_minutes": 15.355,
+          "distance_meters": 13529.7
+        },
+        "H08": {
+          "eta_minutes": 18.655,
+          "distance_meters": 16451.8
+        },
+        "H09": {
+          "eta_minutes": 29.0083,
+          "distance_meters": 25524.7
+        },
+        "H10": {
+          "eta_minutes": 25.25,
+          "distance_meters": 21913.4
+        },
+        "H11": {
+          "eta_minutes": 31.615,
+          "distance_meters": 32999.4
+        },
+        "H12": {
+          "eta_minutes": 22.095,
+          "distance_meters": 20815.5
+        }
+      }
+    },
+    "S07": {
+      "label": "Charni Road",
+      "pickup_lat": 18.9565,
+      "pickup_lon": 72.8185,
+      "routes": {
+        "H01": {
+          "eta_minutes": 7.6967,
+          "distance_meters": 7097.9
+        },
+        "H02": {
+          "eta_minutes": 11.3983,
+          "distance_meters": 11435.9
+        },
+        "H03": {
+          "eta_minutes": 3.4233,
+          "distance_meters": 2298.5
+        },
+        "H04": {
+          "eta_minutes": 4.73,
+          "distance_meters": 2756.9
+        },
+        "H05": {
+          "eta_minutes": 4.48,
+          "distance_meters": 2680.1
+        },
+        "H06": {
+          "eta_minutes": 1.6,
+          "distance_meters": 683.7
+        },
+        "H07": {
+          "eta_minutes": 11.93,
+          "distance_meters": 11298.5
+        },
+        "H08": {
+          "eta_minutes": 14.0867,
+          "distance_meters": 12957.9
+        },
+        "H09": {
+          "eta_minutes": 25.5833,
+          "distance_meters": 23293.5
+        },
+        "H10": {
+          "eta_minutes": 21.825,
+          "distance_meters": 19682.2
+        },
+        "H11": {
+          "eta_minutes": 28.19,
+          "distance_meters": 30768.2
+        },
+        "H12": {
+          "eta_minutes": 18.67,
+          "distance_meters": 18584.3
+        }
+      }
+    },
+    "S08": {
+      "label": "Grant Road",
+      "pickup_lat": 18.963,
+      "pickup_lon": 72.8165,
+      "routes": {
+        "H01": {
+          "eta_minutes": 6.8767,
+          "distance_meters": 6689.7
+        },
+        "H02": {
+          "eta_minutes": 10.5783,
+          "distance_meters": 11027.6
+        },
+        "H03": {
+          "eta_minutes": 2.4517,
+          "distance_meters": 1649.1
+        },
+        "H04": {
+          "eta_minutes": 3.91,
+          "distance_meters": 2348.7
+        },
+        "H05": {
+          "eta_minutes": 5.3883,
+          "distance_meters": 3591.0
+        },
+        "H06": {
+          "eta_minutes": 1.915,
+          "distance_meters": 1150.1
+        },
+        "H07": {
+          "eta_minutes": 11.11,
+          "distance_meters": 10890.2
+        },
+        "H08": {
+          "eta_minutes": 13.115,
+          "distance_meters": 12308.4
+        },
+        "H09": {
+          "eta_minutes": 24.7633,
+          "distance_meters": 22885.3
+        },
+        "H10": {
+          "eta_minutes": 21.005,
+          "distance_meters": 19274.0
+        },
+        "H11": {
+          "eta_minutes": 27.37,
+          "distance_meters": 30360.0
+        },
+        "H12": {
+          "eta_minutes": 17.85,
+          "distance_meters": 18176.1
+        }
+      }
+    },
+    "S09": {
+      "label": "Byculla Zoo",
+      "pickup_lat": 18.979,
+      "pickup_lon": 72.835,
+      "routes": {
+        "H01": {
+          "eta_minutes": 3.7633,
+          "distance_meters": 3757.7
+        },
+        "H02": {
+          "eta_minutes": 7.465,
+          "distance_meters": 8095.7
+        },
+        "H03": {
+          "eta_minutes": 3.4767,
+          "distance_meters": 2957.4
+        },
+        "H04": {
+          "eta_minutes": 2.9017,
+          "distance_meters": 2030.3
+        },
+        "H05": {
+          "eta_minutes": 5.9933,
+          "distance_meters": 4697.1
+        },
+        "H06": {
+          "eta_minutes": 4.285,
+          "distance_meters": 3476.0
+        },
+        "H07": {
+          "eta_minutes": 7.9967,
+          "distance_meters": 7958.3
+        },
+        "H08": {
+          "eta_minutes": 11.8967,
+          "distance_meters": 11257.5
+        },
+        "H09": {
+          "eta_minutes": 21.65,
+          "distance_meters": 19953.3
+        },
+        "H10": {
+          "eta_minutes": 17.8917,
+          "distance_meters": 16342.0
+        },
+        "H11": {
+          "eta_minutes": 24.2567,
+          "distance_meters": 27428.0
+        },
+        "H12": {
+          "eta_minutes": 14.7367,
+          "distance_meters": 15244.1
+        }
+      }
+    },
+    "S10": {
+      "label": "Mazgaon Dock",
+      "pickup_lat": 18.969,
+      "pickup_lon": 72.845,
+      "routes": {
+        "H01": {
+          "eta_minutes": 5.8767,
+          "distance_meters": 4611.9
+        },
+        "H02": {
+          "eta_minutes": 9.5617,
+          "distance_meters": 8521.3
+        },
+        "H03": {
+          "eta_minutes": 5.6233,
+          "distance_meters": 4351.8
+        },
+        "H04": {
+          "eta_minutes": 3.8317,
+          "distance_meters": 2019.9
+        },
+        "H05": {
+          "eta_minutes": 7.51,
+          "distance_meters": 5249.0
+        },
+        "H06": {
+          "eta_minutes": 5.8417,
+          "distance_meters": 4385.6
+        },
+        "H07": {
+          "eta_minutes": 10.11,
+          "distance_meters": 8812.4
+        },
+        "H08": {
+          "eta_minutes": 14.01,
+          "distance_meters": 12111.6
+        },
+        "H09": {
+          "eta_minutes": 23.7633,
+          "distance_meters": 20807.5
+        },
+        "H10": {
+          "eta_minutes": 20.005,
+          "distance_meters": 17196.2
+        },
+        "H11": {
+          "eta_minutes": 26.3533,
+          "distance_meters": 27853.6
+        },
+        "H12": {
+          "eta_minutes": 16.8333,
+          "distance_meters": 15669.8
+        }
+      }
+    },
+    "S11": {
+      "label": "Tardeo Circle",
+      "pickup_lat": 18.972,
+      "pickup_lon": 72.814,
+      "routes": {
+        "H01": {
+          "eta_minutes": 6.795,
+          "distance_meters": 6359.9
+        },
+        "H02": {
+          "eta_minutes": 10.4967,
+          "distance_meters": 10697.8
+        },
+        "H03": {
+          "eta_minutes": 2.2083,
+          "distance_meters": 1528.5
+        },
+        "H04": {
+          "eta_minutes": 4.2633,
+          "distance_meters": 2801.4
+        },
+        "H05": {
+          "eta_minutes": 6.7367,
+          "distance_meters": 4744.4
+        },
+        "H06": {
+          "eta_minutes": 3.0883,
+          "distance_meters": 2100.6
+        },
+        "H07": {
+          "eta_minutes": 11.0283,
+          "distance_meters": 10560.4
+        },
+        "H08": {
+          "eta_minutes": 11.4333,
+          "distance_meters": 10776.2
+        },
+        "H09": {
+          "eta_minutes": 23.2917,
+          "distance_meters": 21522.6
+        },
+        "H10": {
+          "eta_minutes": 19.5333,
+          "distance_meters": 17911.3
+        },
+        "H11": {
+          "eta_minutes": 27.2883,
+          "distance_meters": 30030.1
+        },
+        "H12": {
+          "eta_minutes": 17.7683,
+          "distance_meters": 17846.3
+        }
+      }
+    },
+    "S12": {
+      "label": "Haji Ali",
+      "pickup_lat": 18.9827,
+      "pickup_lon": 72.809,
+      "routes": {
+        "H01": {
+          "eta_minutes": 6.8917,
+          "distance_meters": 5634.6
+        },
+        "H02": {
+          "eta_minutes": 10.6933,
+          "distance_meters": 9972.6
+        },
+        "H03": {
+          "eta_minutes": 5.0,
+          "distance_meters": 4237.2
+        },
+        "H04": {
+          "eta_minutes": 7.055,
+          "distance_meters": 5510.1
+        },
+        "H05": {
+          "eta_minutes": 9.5283,
+          "distance_meters": 7453.0
+        },
+        "H06": {
+          "eta_minutes": 5.88,
+          "distance_meters": 4809.2
+        },
+        "H07": {
+          "eta_minutes": 9.975,
+          "distance_meters": 8272.8
+        },
+        "H08": {
+          "eta_minutes": 11.1883,
+          "distance_meters": 9766.8
+        },
+        "H09": {
+          "eta_minutes": 23.0467,
+          "distance_meters": 20513.2
+        },
+        "H10": {
+          "eta_minutes": 19.2883,
+          "distance_meters": 16901.9
+        },
+        "H11": {
+          "eta_minutes": 27.485,
+          "distance_meters": 29304.9
+        },
+        "H12": {
+          "eta_minutes": 17.965,
+          "distance_meters": 17121.0
+        }
+      }
+    },
+    "S13": {
+      "label": "Worli Sea Face",
+      "pickup_lat": 19.005,
+      "pickup_lon": 72.8155,
+      "routes": {
+        "H01": {
+          "eta_minutes": 5.9683,
+          "distance_meters": 4291.6
+        },
+        "H02": {
+          "eta_minutes": 9.77,
+          "distance_meters": 8629.5
+        },
+        "H03": {
+          "eta_minutes": 6.1917,
+          "distance_meters": 4458.1
+        },
+        "H04": {
+          "eta_minutes": 8.54,
+          "distance_meters": 5907.9
+        },
+        "H05": {
+          "eta_minutes": 11.11,
+          "distance_meters": 8766.6
+        },
+        "H06": {
+          "eta_minutes": 7.4617,
+          "distance_meters": 6122.8
+        },
+        "H07": {
+          "eta_minutes": 8.41,
+          "distance_meters": 5245.5
+        },
+        "H08": {
+          "eta_minutes": 8.755,
+          "distance_meters": 7354.5
+        },
+        "H09": {
+          "eta_minutes": 20.6133,
+          "distance_meters": 18101.0
+        },
+        "H10": {
+          "eta_minutes": 16.855,
+          "distance_meters": 14489.7
+        },
+        "H11": {
+          "eta_minutes": 26.5617,
+          "distance_meters": 27961.8
+        },
+        "H12": {
+          "eta_minutes": 17.0417,
+          "distance_meters": 15778.0
+        }
+      }
+    },
+    "S14": {
+      "label": "Lower Parel",
+      "pickup_lat": 18.998,
+      "pickup_lon": 72.828,
+      "routes": {
+        "H01": {
+          "eta_minutes": 3.4267,
+          "distance_meters": 2388.7
+        },
+        "H02": {
+          "eta_minutes": 7.2283,
+          "distance_meters": 6726.7
+        },
+        "H03": {
+          "eta_minutes": 5.2583,
+          "distance_meters": 3704.5
+        },
+        "H04": {
+          "eta_minutes": 6.6617,
+          "distance_meters": 5218.0
+        },
+        "H05": {
+          "eta_minutes": 9.7533,
+          "distance_meters": 7884.7
+        },
+        "H06": {
+          "eta_minutes": 7.7417,
+          "distance_meters": 5546.3
+        },
+        "H07": {
+          "eta_minutes": 6.79,
+          "distance_meters": 5188.0
+        },
+        "H08": {
+          "eta_minutes": 10.69,
+          "distance_meters": 8487.2
+        },
+        "H09": {
+          "eta_minutes": 20.4433,
+          "distance_meters": 17183.0
+        },
+        "H10": {
+          "eta_minutes": 16.685,
+          "distance_meters": 13571.7
+        },
+        "H11": {
+          "eta_minutes": 24.02,
+          "distance_meters": 26059.0
+        },
+        "H12": {
+          "eta_minutes": 14.5,
+          "distance_meters": 13875.1
+        }
+      }
+    },
+    "S15": {
+      "label": "Parel TT",
+      "pickup_lat": 19.003,
+      "pickup_lon": 72.8415,
+      "routes": {
+        "H01": {
+          "eta_minutes": 1.1467,
+          "distance_meters": 716.1
+        },
+        "H02": {
+          "eta_minutes": 4.7917,
+          "distance_meters": 4725.7
+        },
+        "H03": {
+          "eta_minutes": 5.1483,
+          "distance_meters": 4217.3
+        },
+        "H04": {
+          "eta_minutes": 5.515,
+          "distance_meters": 4893.7
+        },
+        "H05": {
+          "eta_minutes": 8.6067,
+          "distance_meters": 7560.4
+        },
+        "H06": {
+          "eta_minutes": 6.8983,
+          "distance_meters": 6339.4
+        },
+        "H07": {
+          "eta_minutes": 5.3233,
+          "distance_meters": 4588.3
+        },
+        "H08": {
+          "eta_minutes": 9.2233,
+          "distance_meters": 7887.5
+        },
+        "H09": {
+          "eta_minutes": 18.9767,
+          "distance_meters": 16583.4
+        },
+        "H10": {
+          "eta_minutes": 15.2183,
+          "distance_meters": 12972.0
+        },
+        "H11": {
+          "eta_minutes": 21.5833,
+          "distance_meters": 24058.1
+        },
+        "H12": {
+          "eta_minutes": 12.0633,
+          "distance_meters": 11874.2
+        }
+      }
+    },
+    "S16": {
+      "label": "Sewri",
+      "pickup_lat": 18.999,
+      "pickup_lon": 72.8555,
+      "routes": {
+        "H01": {
+          "eta_minutes": 7.2733,
+          "distance_meters": 5397.9
+        },
+        "H02": {
+          "eta_minutes": 8.7483,
+          "distance_meters": 6297.6
+        },
+        "H03": {
+          "eta_minutes": 9.1817,
+          "distance_meters": 6447.9
+        },
+        "H04": {
+          "eta_minutes": 8.8117,
+          "distance_meters": 5991.9
+        },
+        "H05": {
+          "eta_minutes": 11.9033,
+          "distance_meters": 8658.6
+        },
+        "H06": {
+          "eta_minutes": 10.195,
+          "distance_meters": 7437.5
+        },
+        "H07": {
+          "eta_minutes": 9.9067,
+          "distance_meters": 7388.0
+        },
+        "H08": {
+          "eta_minutes": 13.8067,
+          "distance_meters": 10687.2
+        },
+        "H09": {
+          "eta_minutes": 23.56,
+          "distance_meters": 19383.1
+        },
+        "H10": {
+          "eta_minutes": 19.8017,
+          "distance_meters": 15771.7
+        },
+        "H11": {
+          "eta_minutes": 23.7583,
+          "distance_meters": 25287.0
+        },
+        "H12": {
+          "eta_minutes": 14.3783,
+          "distance_meters": 12135.5
+        }
+      }
+    },
+    "S17": {
+      "label": "Wadala",
+      "pickup_lat": 19.0185,
+      "pickup_lon": 72.8595,
+      "routes": {
+        "H01": {
+          "eta_minutes": 4.3233,
+          "distance_meters": 3407.6
+        },
+        "H02": {
+          "eta_minutes": 3.515,
+          "distance_meters": 2758.3
+        },
+        "H03": {
+          "eta_minutes": 8.47,
+          "distance_meters": 7493.8
+        },
+        "H04": {
+          "eta_minutes": 8.8367,
+          "distance_meters": 8170.1
+        },
+        "H05": {
+          "eta_minutes": 11.9283,
+          "distance_meters": 10836.9
+        },
+        "H06": {
+          "eta_minutes": 10.22,
+          "distance_meters": 9615.8
+        },
+        "H07": {
+          "eta_minutes": 5.3133,
+          "distance_meters": 4090.6
+        },
+        "H08": {
+          "eta_minutes": 9.2133,
+          "distance_meters": 7389.8
+        },
+        "H09": {
+          "eta_minutes": 18.905,
+          "distance_meters": 16308.7
+        },
+        "H10": {
+          "eta_minutes": 15.1467,
+          "distance_meters": 12697.3
+        },
+        "H11": {
+          "eta_minutes": 20.3067,
+          "distance_meters": 22090.6
+        },
+        "H12": {
+          "eta_minutes": 10.7867,
+          "distance_meters": 9906.7
+        }
+      }
+    },
+    "S18": {
+      "label": "Dadar TT",
+      "pickup_lat": 19.0176,
+      "pickup_lon": 72.8428,
+      "routes": {
+        "H01": {
+          "eta_minutes": 3.015,
+          "distance_meters": 2492.2
+        },
+        "H02": {
+          "eta_minutes": 3.7133,
+          "distance_meters": 3378.4
+        },
+        "H03": {
+          "eta_minutes": 6.7733,
+          "distance_meters": 5953.2
+        },
+        "H04": {
+          "eta_minutes": 7.14,
+          "distance_meters": 6629.6
+        },
+        "H05": {
+          "eta_minutes": 10.2317,
+          "distance_meters": 9296.4
+        },
+        "H06": {
+          "eta_minutes": 8.5233,
+          "distance_meters": 8075.3
+        },
+        "H07": {
+          "eta_minutes": 4.245,
+          "distance_meters": 3241.0
+        },
+        "H08": {
+          "eta_minutes": 8.145,
+          "distance_meters": 6540.2
+        },
+        "H09": {
+          "eta_minutes": 17.8983,
+          "distance_meters": 15236.1
+        },
+        "H10": {
+          "eta_minutes": 14.14,
+          "distance_meters": 11624.8
+        },
+        "H11": {
+          "eta_minutes": 20.505,
+          "distance_meters": 22710.8
+        },
+        "H12": {
+          "eta_minutes": 10.985,
+          "distance_meters": 10526.9
+        }
+      }
+    },
+    "S19": {
+      "label": "Shivaji Park",
+      "pickup_lat": 19.027,
+      "pickup_lon": 72.8385,
+      "routes": {
+        "H01": {
+          "eta_minutes": 4.575,
+          "distance_meters": 3994.1
+        },
+        "H02": {
+          "eta_minutes": 4.2867,
+          "distance_meters": 3917.5
+        },
+        "H03": {
+          "eta_minutes": 8.3333,
+          "distance_meters": 7455.1
+        },
+        "H04": {
+          "eta_minutes": 8.7,
+          "distance_meters": 8131.5
+        },
+        "H05": {
+          "eta_minutes": 11.7917,
+          "distance_meters": 10798.3
+        },
+        "H06": {
+          "eta_minutes": 10.0833,
+          "distance_meters": 9577.2
+        },
+        "H07": {
+          "eta_minutes": 2.1617,
+          "distance_meters": 897.7
+        },
+        "H08": {
+          "eta_minutes": 6.325,
+          "distance_meters": 4711.8
+        },
+        "H09": {
+          "eta_minutes": 16.0783,
+          "distance_meters": 13407.7
+        },
+        "H10": {
+          "eta_minutes": 12.32,
+          "distance_meters": 9796.3
+        },
+        "H11": {
+          "eta_minutes": 21.0783,
+          "distance_meters": 23249.9
+        },
+        "H12": {
+          "eta_minutes": 11.5583,
+          "distance_meters": 11066.0
+        }
+      }
+    },
+    "S20": {
+      "label": "Matunga East",
+      "pickup_lat": 19.0285,
+      "pickup_lon": 72.855,
+      "routes": {
+        "H01": {
+          "eta_minutes": 4.4367,
+          "distance_meters": 4135.5
+        },
+        "H02": {
+          "eta_minutes": 1.875,
+          "distance_meters": 1357.5
+        },
+        "H03": {
+          "eta_minutes": 8.195,
+          "distance_meters": 7596.4
+        },
+        "H04": {
+          "eta_minutes": 8.5617,
+          "distance_meters": 8272.8
+        },
+        "H05": {
+          "eta_minutes": 11.6533,
+          "distance_meters": 10939.6
+        },
+        "H06": {
+          "eta_minutes": 9.945,
+          "distance_meters": 9718.5
+        },
+        "H07": {
+          "eta_minutes": 5.0383,
+          "distance_meters": 4193.3
+        },
+        "H08": {
+          "eta_minutes": 8.6283,
+          "distance_meters": 7508.5
+        },
+        "H09": {
+          "eta_minutes": 17.265,
+          "distance_meters": 14907.9
+        },
+        "H10": {
+          "eta_minutes": 13.5067,
+          "distance_meters": 11296.6
+        },
+        "H11": {
+          "eta_minutes": 18.6667,
+          "distance_meters": 20689.9
+        },
+        "H12": {
+          "eta_minutes": 9.1467,
+          "distance_meters": 8506.0
+        }
+      }
+    },
+    "S21": {
+      "label": "Sion Circle",
+      "pickup_lat": 19.04,
+      "pickup_lon": 72.8615,
+      "routes": {
+        "H01": {
+          "eta_minutes": 6.7233,
+          "distance_meters": 6399.1
+        },
+        "H02": {
+          "eta_minutes": 2.675,
+          "distance_meters": 1756.4
+        },
+        "H03": {
+          "eta_minutes": 10.4817,
+          "distance_meters": 9860.1
+        },
+        "H04": {
+          "eta_minutes": 10.8483,
+          "distance_meters": 10536.5
+        },
+        "H05": {
+          "eta_minutes": 13.94,
+          "distance_meters": 13203.3
+        },
+        "H06": {
+          "eta_minutes": 12.2317,
+          "distance_meters": 11982.2
+        },
+        "H07": {
+          "eta_minutes": 6.2767,
+          "distance_meters": 4621.5
+        },
+        "H08": {
+          "eta_minutes": 7.3967,
+          "distance_meters": 6410.6
+        },
+        "H09": {
+          "eta_minutes": 16.0333,
+          "distance_meters": 13810.1
+        },
+        "H10": {
+          "eta_minutes": 12.275,
+          "distance_meters": 10198.7
+        },
+        "H11": {
+          "eta_minutes": 17.3333,
+          "distance_meters": 19021.1
+        },
+        "H12": {
+          "eta_minutes": 7.8133,
+          "distance_meters": 6837.2
+        }
+      }
+    },
+    "S22": {
+      "label": "Mahim Junction",
+      "pickup_lat": 19.041,
+      "pickup_lon": 72.8415,
+      "routes": {
+        "H01": {
+          "eta_minutes": 5.89,
+          "distance_meters": 5584.0
+        },
+        "H02": {
+          "eta_minutes": 5.1983,
+          "distance_meters": 4026.8
+        },
+        "H03": {
+          "eta_minutes": 9.6483,
+          "distance_meters": 9045.0
+        },
+        "H04": {
+          "eta_minutes": 10.015,
+          "distance_meters": 9721.4
+        },
+        "H05": {
+          "eta_minutes": 13.1067,
+          "distance_meters": 12388.2
+        },
+        "H06": {
+          "eta_minutes": 11.3983,
+          "distance_meters": 11167.1
+        },
+        "H07": {
+          "eta_minutes": 2.26,
+          "distance_meters": 1571.0
+        },
+        "H08": {
+          "eta_minutes": 4.5717,
+          "distance_meters": 3247.2
+        },
+        "H09": {
+          "eta_minutes": 14.325,
+          "distance_meters": 11943.1
+        },
+        "H10": {
+          "eta_minutes": 10.5667,
+          "distance_meters": 8331.7
+        },
+        "H11": {
+          "eta_minutes": 20.905,
+          "distance_meters": 21919.1
+        },
+        "H12": {
+          "eta_minutes": 11.385,
+          "distance_meters": 9735.2
+        }
+      }
+    },
+    "S23": {
+      "label": "Dharavi",
+      "pickup_lat": 19.042,
+      "pickup_lon": 72.852,
+      "routes": {
+        "H01": {
+          "eta_minutes": 8.0783,
+          "distance_meters": 6578.0
+        },
+        "H02": {
+          "eta_minutes": 4.03,
+          "distance_meters": 1935.3
+        },
+        "H03": {
+          "eta_minutes": 11.8367,
+          "distance_meters": 10039.0
+        },
+        "H04": {
+          "eta_minutes": 12.2033,
+          "distance_meters": 10715.4
+        },
+        "H05": {
+          "eta_minutes": 15.295,
+          "distance_meters": 13382.2
+        },
+        "H06": {
+          "eta_minutes": 13.5867,
+          "distance_meters": 12161.1
+        },
+        "H07": {
+          "eta_minutes": 5.5933,
+          "distance_meters": 3322.1
+        },
+        "H08": {
+          "eta_minutes": 7.2517,
+          "distance_meters": 5358.2
+        },
+        "H09": {
+          "eta_minutes": 15.8883,
+          "distance_meters": 12757.6
+        },
+        "H10": {
+          "eta_minutes": 12.13,
+          "distance_meters": 9146.3
+        },
+        "H11": {
+          "eta_minutes": 19.835,
+          "distance_meters": 20174.2
+        },
+        "H12": {
+          "eta_minutes": 10.315,
+          "distance_meters": 7990.3
+        }
+      }
+    },
+    "S24": {
+      "label": "Bandra Reclamation",
+      "pickup_lat": 19.051,
+      "pickup_lon": 72.829,
+      "routes": {
+        "H01": {
+          "eta_minutes": 9.235,
+          "distance_meters": 7959.7
+        },
+        "H02": {
+          "eta_minutes": 7.435,
+          "distance_meters": 5124.4
+        },
+        "H03": {
+          "eta_minutes": 12.9933,
+          "distance_meters": 11420.7
+        },
+        "H04": {
+          "eta_minutes": 13.36,
+          "distance_meters": 12097.0
+        },
+        "H05": {
+          "eta_minutes": 16.4517,
+          "distance_meters": 14763.8
+        },
+        "H06": {
+          "eta_minutes": 13.9217,
+          "distance_meters": 12369.9
+        },
+        "H07": {
+          "eta_minutes": 5.605,
+          "distance_meters": 3946.6
+        },
+        "H08": {
+          "eta_minutes": 0.76,
+          "distance_meters": 184.9
+        },
+        "H09": {
+          "eta_minutes": 13.8233,
+          "distance_meters": 11411.2
+        },
+        "H10": {
+          "eta_minutes": 10.065,
+          "distance_meters": 7799.8
+        },
+        "H11": {
+          "eta_minutes": 21.62,
+          "distance_meters": 21002.0
+        },
+        "H12": {
+          "eta_minutes": 12.4167,
+          "distance_meters": 10919.8
+        }
+      }
+    },
+    "S25": {
+      "label": "Bandra Linking Rd",
+      "pickup_lat": 19.06,
+      "pickup_lon": 72.8362,
+      "routes": {
+        "H01": {
+          "eta_minutes": 10.3733,
+          "distance_meters": 8279.6
+        },
+        "H02": {
+          "eta_minutes": 8.5733,
+          "distance_meters": 5444.2
+        },
+        "H03": {
+          "eta_minutes": 14.1317,
+          "distance_meters": 11740.5
+        },
+        "H04": {
+          "eta_minutes": 14.4983,
+          "distance_meters": 12416.9
+        },
+        "H05": {
+          "eta_minutes": 17.59,
+          "distance_meters": 15083.7
+        },
+        "H06": {
+          "eta_minutes": 15.8817,
+          "distance_meters": 13862.6
+        },
+        "H07": {
+          "eta_minutes": 6.7433,
+          "distance_meters": 4266.5
+        },
+        "H08": {
+          "eta_minutes": 4.0883,
+          "distance_meters": 1784.6
+        },
+        "H09": {
+          "eta_minutes": 11.58,
+          "distance_meters": 9826.4
+        },
+        "H10": {
+          "eta_minutes": 7.8217,
+          "distance_meters": 6215.1
+        },
+        "H11": {
+          "eta_minutes": 22.5067,
+          "distance_meters": 22078.4
+        },
+        "H12": {
+          "eta_minutes": 13.5667,
+          "distance_meters": 11188.8
+        }
+      }
+    },
+    "S26": {
+      "label": "Khar West",
+      "pickup_lat": 19.07,
+      "pickup_lon": 72.8365,
+      "routes": {
+        "H01": {
+          "eta_minutes": 10.9417,
+          "distance_meters": 8957.0
+        },
+        "H02": {
+          "eta_minutes": 9.1417,
+          "distance_meters": 6121.7
+        },
+        "H03": {
+          "eta_minutes": 14.7,
+          "distance_meters": 12418.0
+        },
+        "H04": {
+          "eta_minutes": 15.0667,
+          "distance_meters": 13094.4
+        },
+        "H05": {
+          "eta_minutes": 18.1583,
+          "distance_meters": 15761.1
+        },
+        "H06": {
+          "eta_minutes": 16.45,
+          "distance_meters": 14540.1
+        },
+        "H07": {
+          "eta_minutes": 7.3117,
+          "distance_meters": 4944.0
+        },
+        "H08": {
+          "eta_minutes": 5.9317,
+          "distance_meters": 3044.1
+        },
+        "H09": {
+          "eta_minutes": 9.6233,
+          "distance_meters": 8221.1
+        },
+        "H10": {
+          "eta_minutes": 5.865,
+          "distance_meters": 4609.8
+        },
+        "H11": {
+          "eta_minutes": 20.55,
+          "distance_meters": 20473.1
+        },
+        "H12": {
+          "eta_minutes": 12.14,
+          "distance_meters": 10116.0
+        }
+      }
+    },
+    "S27": {
+      "label": "Santacruz West",
+      "pickup_lat": 19.082,
+      "pickup_lon": 72.836,
+      "routes": {
+        "H01": {
+          "eta_minutes": 12.4917,
+          "distance_meters": 10571.0
+        },
+        "H02": {
+          "eta_minutes": 10.6917,
+          "distance_meters": 7735.7
+        },
+        "H03": {
+          "eta_minutes": 16.25,
+          "distance_meters": 14032.0
+        },
+        "H04": {
+          "eta_minutes": 16.6167,
+          "distance_meters": 14708.4
+        },
+        "H05": {
+          "eta_minutes": 19.7083,
+          "distance_meters": 17375.1
+        },
+        "H06": {
+          "eta_minutes": 18.0,
+          "distance_meters": 16154.1
+        },
+        "H07": {
+          "eta_minutes": 8.8617,
+          "distance_meters": 6558.0
+        },
+        "H08": {
+          "eta_minutes": 7.4817,
+          "distance_meters": 4658.0
+        },
+        "H09": {
+          "eta_minutes": 8.3317,
+          "distance_meters": 6992.1
+        },
+        "H10": {
+          "eta_minutes": 4.5733,
+          "distance_meters": 3380.8
+        },
+        "H11": {
+          "eta_minutes": 21.0783,
+          "distance_meters": 20898.0
+        },
+        "H12": {
+          "eta_minutes": 12.6683,
+          "distance_meters": 10541.0
+        }
+      }
+    },
+    "S28": {
+      "label": "BKC",
+      "pickup_lat": 19.0655,
+      "pickup_lon": 72.8685,
+      "routes": {
+        "H01": {
+          "eta_minutes": 11.0817,
+          "distance_meters": 10599.8
+        },
+        "H02": {
+          "eta_minutes": 7.0333,
+          "distance_meters": 5957.0
+        },
+        "H03": {
+          "eta_minutes": 14.84,
+          "distance_meters": 14060.8
+        },
+        "H04": {
+          "eta_minutes": 15.2067,
+          "distance_meters": 14737.2
+        },
+        "H05": {
+          "eta_minutes": 18.2983,
+          "distance_meters": 17404.0
+        },
+        "H06": {
+          "eta_minutes": 16.59,
+          "distance_meters": 16182.9
+        },
+        "H07": {
+          "eta_minutes": 8.4117,
+          "distance_meters": 6685.6
+        },
+        "H08": {
+          "eta_minutes": 7.5567,
+          "distance_meters": 6416.1
+        },
+        "H09": {
+          "eta_minutes": 13.915,
+          "distance_meters": 12462.4
+        },
+        "H10": {
+          "eta_minutes": 10.1567,
+          "distance_meters": 8851.0
+        },
+        "H11": {
+          "eta_minutes": 15.9417,
+          "distance_meters": 15923.9
+        },
+        "H12": {
+          "eta_minutes": 7.5317,
+          "distance_meters": 5566.9
+        }
+      }
+    },
+    "S29": {
+      "label": "Kurla West",
+      "pickup_lat": 19.0725,
+      "pickup_lon": 72.879,
+      "routes": {
+        "H01": {
+          "eta_minutes": 10.525,
+          "distance_meters": 9982.2
+        },
+        "H02": {
+          "eta_minutes": 6.4767,
+          "distance_meters": 5339.4
+        },
+        "H03": {
+          "eta_minutes": 14.2833,
+          "distance_meters": 13443.2
+        },
+        "H04": {
+          "eta_minutes": 14.65,
+          "distance_meters": 14119.5
+        },
+        "H05": {
+          "eta_minutes": 17.7417,
+          "distance_meters": 16786.3
+        },
+        "H06": {
+          "eta_minutes": 16.0333,
+          "distance_meters": 15565.2
+        },
+        "H07": {
+          "eta_minutes": 9.7983,
+          "distance_meters": 7512.9
+        },
+        "H08": {
+          "eta_minutes": 9.2633,
+          "distance_meters": 7749.9
+        },
+        "H09": {
+          "eta_minutes": 13.8333,
+          "distance_meters": 12563.4
+        },
+        "H10": {
+          "eta_minutes": 10.075,
+          "distance_meters": 8952.1
+        },
+        "H11": {
+          "eta_minutes": 14.6717,
+          "distance_meters": 14345.5
+        },
+        "H12": {
+          "eta_minutes": 6.1683,
+          "distance_meters": 3946.0
+        }
+      }
+    },
+    "S30": {
+      "label": "Chembur Naka",
+      "pickup_lat": 19.062,
+      "pickup_lon": 72.899,
+      "routes": {
+        "H01": {
+          "eta_minutes": 10.8417,
+          "distance_meters": 10855.8
+        },
+        "H02": {
+          "eta_minutes": 6.7933,
+          "distance_meters": 6213.0
+        },
+        "H03": {
+          "eta_minutes": 14.6,
+          "distance_meters": 14316.8
+        },
+        "H04": {
+          "eta_minutes": 14.9667,
+          "distance_meters": 14993.1
+        },
+        "H05": {
+          "eta_minutes": 18.0583,
+          "distance_meters": 17659.9
+        },
+        "H06": {
+          "eta_minutes": 16.35,
+          "distance_meters": 16438.8
+        },
+        "H07": {
+          "eta_minutes": 10.395,
+          "distance_meters": 9078.1
+        },
+        "H08": {
+          "eta_minutes": 11.3133,
+          "distance_meters": 10592.3
+        },
+        "H09": {
+          "eta_minutes": 17.3633,
+          "distance_meters": 16269.1
+        },
+        "H10": {
+          "eta_minutes": 13.605,
+          "distance_meters": 12657.7
+        },
+        "H11": {
+          "eta_minutes": 14.4183,
+          "distance_meters": 15185.6
+        },
+        "H12": {
+          "eta_minutes": 4.8983,
+          "distance_meters": 3001.7
+        }
+      }
+    },
+    "S31": {
+      "label": "Vile Parle East",
+      "pickup_lat": 19.099,
+      "pickup_lon": 72.852,
+      "routes": {
+        "H01": {
+          "eta_minutes": 14.27,
+          "distance_meters": 13574.6
+        },
+        "H02": {
+          "eta_minutes": 10.5533,
+          "distance_meters": 9466.0
+        },
+        "H03": {
+          "eta_minutes": 18.0283,
+          "distance_meters": 17035.6
+        },
+        "H04": {
+          "eta_minutes": 18.395,
+          "distance_meters": 17712.0
+        },
+        "H05": {
+          "eta_minutes": 21.4867,
+          "distance_meters": 20378.8
+        },
+        "H06": {
+          "eta_minutes": 19.5417,
+          "distance_meters": 19508.3
+        },
+        "H07": {
+          "eta_minutes": 10.64,
+          "distance_meters": 9561.6
+        },
+        "H08": {
+          "eta_minutes": 9.785,
+          "distance_meters": 9292.1
+        },
+        "H09": {
+          "eta_minutes": 8.4583,
+          "distance_meters": 6351.8
+        },
+        "H10": {
+          "eta_minutes": 4.7367,
+          "distance_meters": 3008.1
+        },
+        "H11": {
+          "eta_minutes": 19.0267,
+          "distance_meters": 18472.0
+        },
+        "H12": {
+          "eta_minutes": 11.6433,
+          "distance_meters": 10952.7
+        }
+      }
+    },
+    "S32": {
+      "label": "Juhu Tara",
+      "pickup_lat": 19.0985,
+      "pickup_lon": 72.8265,
+      "routes": {
+        "H01": {
+          "eta_minutes": 16.2267,
+          "distance_meters": 13872.7
+        },
+        "H02": {
+          "eta_minutes": 14.4267,
+          "distance_meters": 11037.4
+        },
+        "H03": {
+          "eta_minutes": 19.985,
+          "distance_meters": 17333.7
+        },
+        "H04": {
+          "eta_minutes": 20.3517,
+          "distance_meters": 18010.0
+        },
+        "H05": {
+          "eta_minutes": 23.4433,
+          "distance_meters": 20676.8
+        },
+        "H06": {
+          "eta_minutes": 21.735,
+          "distance_meters": 19455.7
+        },
+        "H07": {
+          "eta_minutes": 12.5967,
+          "distance_meters": 9859.6
+        },
+        "H08": {
+          "eta_minutes": 11.2167,
+          "distance_meters": 7959.7
+        },
+        "H09": {
+          "eta_minutes": 6.125,
+          "distance_meters": 4695.3
+        },
+        "H10": {
+          "eta_minutes": 3.315,
+          "distance_meters": 2142.5
+        },
+        "H11": {
+          "eta_minutes": 22.8867,
+          "distance_meters": 21699.6
+        },
+        "H12": {
+          "eta_minutes": 16.1567,
+          "distance_meters": 13365.3
+        }
+      }
+    },
+    "S33": {
+      "label": "Andheri West",
+      "pickup_lat": 19.12,
+      "pickup_lon": 72.827,
+      "routes": {
+        "H01": {
+          "eta_minutes": 17.5417,
+          "distance_meters": 15490.0
+        },
+        "H02": {
+          "eta_minutes": 15.7417,
+          "distance_meters": 12654.6
+        },
+        "H03": {
+          "eta_minutes": 21.3,
+          "distance_meters": 18951.0
+        },
+        "H04": {
+          "eta_minutes": 21.6667,
+          "distance_meters": 19627.3
+        },
+        "H05": {
+          "eta_minutes": 24.7583,
+          "distance_meters": 22294.1
+        },
+        "H06": {
+          "eta_minutes": 23.05,
+          "distance_meters": 21073.0
+        },
+        "H07": {
+          "eta_minutes": 13.9117,
+          "distance_meters": 11476.9
+        },
+        "H08": {
+          "eta_minutes": 12.5317,
+          "distance_meters": 9577.0
+        },
+        "H09": {
+          "eta_minutes": 2.1367,
+          "distance_meters": 1502.5
+        },
+        "H10": {
+          "eta_minutes": 3.2633,
+          "distance_meters": 2235.2
+        },
+        "H11": {
+          "eta_minutes": 21.2183,
+          "distance_meters": 20040.5
+        },
+        "H12": {
+          "eta_minutes": 16.2683,
+          "distance_meters": 12610.0
+        }
+      }
+    },
+    "S34": {
+      "label": "Versova",
+      "pickup_lat": 19.1355,
+      "pickup_lon": 72.8155,
+      "routes": {
+        "H01": {
+          "eta_minutes": 22.2983,
+          "distance_meters": 17931.3
+        },
+        "H02": {
+          "eta_minutes": 20.4983,
+          "distance_meters": 15096.0
+        },
+        "H03": {
+          "eta_minutes": 26.0567,
+          "distance_meters": 21392.3
+        },
+        "H04": {
+          "eta_minutes": 26.4233,
+          "distance_meters": 22068.7
+        },
+        "H05": {
+          "eta_minutes": 29.515,
+          "distance_meters": 24735.4
+        },
+        "H06": {
+          "eta_minutes": 27.8067,
+          "distance_meters": 23514.4
+        },
+        "H07": {
+          "eta_minutes": 18.6683,
+          "distance_meters": 13918.3
+        },
+        "H08": {
+          "eta_minutes": 17.2883,
+          "distance_meters": 12018.4
+        },
+        "H09": {
+          "eta_minutes": 4.5067,
+          "distance_meters": 2211.1
+        },
+        "H10": {
+          "eta_minutes": 8.02,
+          "distance_meters": 4676.5
+        },
+        "H11": {
+          "eta_minutes": 25.3417,
+          "distance_meters": 20857.0
+        },
+        "H12": {
+          "eta_minutes": 20.585,
+          "distance_meters": 15576.4
+        }
+      }
+    },
+    "S35": {
+      "label": "Andheri East",
+      "pickup_lat": 19.119,
+      "pickup_lon": 72.869,
+      "routes": {
+        "H01": {
+          "eta_minutes": 18.1267,
+          "distance_meters": 17348.4
+        },
+        "H02": {
+          "eta_minutes": 14.1767,
+          "distance_meters": 12691.2
+        },
+        "H03": {
+          "eta_minutes": 21.885,
+          "distance_meters": 20809.4
+        },
+        "H04": {
+          "eta_minutes": 22.2517,
+          "distance_meters": 21485.8
+        },
+        "H05": {
+          "eta_minutes": 25.3433,
+          "distance_meters": 24152.5
+        },
+        "H06": {
+          "eta_minutes": 23.3983,
+          "distance_meters": 23282.1
+        },
+        "H07": {
+          "eta_minutes": 14.4967,
+          "distance_meters": 13335.4
+        },
+        "H08": {
+          "eta_minutes": 13.6417,
+          "distance_meters": 13065.8
+        },
+        "H09": {
+          "eta_minutes": 9.5933,
+          "distance_meters": 6500.1
+        },
+        "H10": {
+          "eta_minutes": 8.0483,
+          "distance_meters": 5427.5
+        },
+        "H11": {
+          "eta_minutes": 14.835,
+          "distance_meters": 13304.2
+        },
+        "H12": {
+          "eta_minutes": 11.3633,
+          "distance_meters": 8575.0
+        }
+      }
+    },
+    "S36": {
+      "label": "Ghatkopar East",
+      "pickup_lat": 19.086,
+      "pickup_lon": 72.908,
+      "routes": {
+        "H01": {
+          "eta_minutes": 14.5333,
+          "distance_meters": 14215.9
+        },
+        "H02": {
+          "eta_minutes": 10.485,
+          "distance_meters": 9573.2
+        },
+        "H03": {
+          "eta_minutes": 18.2917,
+          "distance_meters": 17676.9
+        },
+        "H04": {
+          "eta_minutes": 18.6583,
+          "distance_meters": 18353.3
+        },
+        "H05": {
+          "eta_minutes": 21.75,
+          "distance_meters": 21020.1
+        },
+        "H06": {
+          "eta_minutes": 20.0417,
+          "distance_meters": 19799.0
+        },
+        "H07": {
+          "eta_minutes": 13.8067,
+          "distance_meters": 11746.7
+        },
+        "H08": {
+          "eta_minutes": 13.42,
+          "distance_meters": 11983.7
+        },
+        "H09": {
+          "eta_minutes": 13.84,
+          "distance_meters": 11911.9
+        },
+        "H10": {
+          "eta_minutes": 11.9033,
+          "distance_meters": 9886.1
+        },
+        "H11": {
+          "eta_minutes": 10.29,
+          "distance_meters": 10566.3
+        },
+        "H12": {
+          "eta_minutes": 4.2267,
+          "distance_meters": 2276.4
+        }
+      }
+    },
+    "S37": {
+      "label": "Powai Lake",
+      "pickup_lat": 19.119,
+      "pickup_lon": 72.905,
+      "routes": {
+        "H01": {
+          "eta_minutes": 19.0167,
+          "distance_meters": 18488.1
+        },
+        "H02": {
+          "eta_minutes": 14.9683,
+          "distance_meters": 13845.3
+        },
+        "H03": {
+          "eta_minutes": 22.775,
+          "distance_meters": 21949.1
+        },
+        "H04": {
+          "eta_minutes": 23.1417,
+          "distance_meters": 22625.5
+        },
+        "H05": {
+          "eta_minutes": 26.2333,
+          "distance_meters": 25292.2
+        },
+        "H06": {
+          "eta_minutes": 24.525,
+          "distance_meters": 24071.2
+        },
+        "H07": {
+          "eta_minutes": 18.29,
+          "distance_meters": 16018.9
+        },
+        "H08": {
+          "eta_minutes": 17.9033,
+          "distance_meters": 16255.8
+        },
+        "H09": {
+          "eta_minutes": 13.5933,
+          "distance_meters": 11078.4
+        },
+        "H10": {
+          "eta_minutes": 12.8017,
+          "distance_meters": 10615.7
+        },
+        "H11": {
+          "eta_minutes": 9.7583,
+          "distance_meters": 8448.2
+        },
+        "H12": {
+          "eta_minutes": 11.2367,
+          "distance_meters": 7998.8
+        }
+      }
+    },
+    "S38": {
+      "label": "Vikhroli West",
+      "pickup_lat": 19.11,
+      "pickup_lon": 72.927,
+      "routes": {
+        "H01": {
+          "eta_minutes": 16.915,
+          "distance_meters": 17801.2
+        },
+        "H02": {
+          "eta_minutes": 12.8667,
+          "distance_meters": 13158.5
+        },
+        "H03": {
+          "eta_minutes": 20.6733,
+          "distance_meters": 21262.2
+        },
+        "H04": {
+          "eta_minutes": 21.04,
+          "distance_meters": 21938.6
+        },
+        "H05": {
+          "eta_minutes": 24.1317,
+          "distance_meters": 24605.4
+        },
+        "H06": {
+          "eta_minutes": 22.4233,
+          "distance_meters": 23384.3
+        },
+        "H07": {
+          "eta_minutes": 16.4683,
+          "distance_meters": 16023.6
+        },
+        "H08": {
+          "eta_minutes": 16.26,
+          "distance_meters": 14980.4
+        },
+        "H09": {
+          "eta_minutes": 16.68,
+          "distance_meters": 14769.9
+        },
+        "H10": {
+          "eta_minutes": 14.7433,
+          "distance_meters": 12744.1
+        },
+        "H11": {
+          "eta_minutes": 8.6917,
+          "distance_meters": 7955.9
+        },
+        "H12": {
+          "eta_minutes": 8.11,
+          "distance_meters": 5933.7
+        }
+      }
+    },
+    "S39": {
+      "label": "Bhandup West",
+      "pickup_lat": 19.146,
+      "pickup_lon": 72.937,
+      "routes": {
+        "H01": {
+          "eta_minutes": 21.0633,
+          "distance_meters": 22842.0
+        },
+        "H02": {
+          "eta_minutes": 17.015,
+          "distance_meters": 18199.3
+        },
+        "H03": {
+          "eta_minutes": 24.8217,
+          "distance_meters": 26303.0
+        },
+        "H04": {
+          "eta_minutes": 25.1883,
+          "distance_meters": 26979.4
+        },
+        "H05": {
+          "eta_minutes": 28.28,
+          "distance_meters": 29646.2
+        },
+        "H06": {
+          "eta_minutes": 26.5717,
+          "distance_meters": 28425.1
+        },
+        "H07": {
+          "eta_minutes": 20.6167,
+          "distance_meters": 21064.3
+        },
+        "H08": {
+          "eta_minutes": 20.4783,
+          "distance_meters": 19290.4
+        },
+        "H09": {
+          "eta_minutes": 20.175,
+          "distance_meters": 16823.8
+        },
+        "H10": {
+          "eta_minutes": 18.9617,
+          "distance_meters": 17054.0
+        },
+        "H11": {
+          "eta_minutes": 4.5283,
+          "distance_meters": 3036.8
+        },
+        "H12": {
+          "eta_minutes": 12.3283,
+          "distance_meters": 10243.7
+        }
+      }
+    },
+    "S40": {
+      "label": "Mulund West",
+      "pickup_lat": 19.172,
+      "pickup_lon": 72.946,
+      "routes": {
+        "H01": {
+          "eta_minutes": 24.3683,
+          "distance_meters": 25601.7
+        },
+        "H02": {
+          "eta_minutes": 20.32,
+          "distance_meters": 20958.9
+        },
+        "H03": {
+          "eta_minutes": 28.1267,
+          "distance_meters": 29062.7
+        },
+        "H04": {
+          "eta_minutes": 28.4933,
+          "distance_meters": 29739.1
+        },
+        "H05": {
+          "eta_minutes": 31.585,
+          "distance_meters": 32405.8
+        },
+        "H06": {
+          "eta_minutes": 29.8767,
+          "distance_meters": 31184.8
+        },
+        "H07": {
+          "eta_minutes": 23.9217,
+          "distance_meters": 23824.0
+        },
+        "H08": {
+          "eta_minutes": 23.84,
+          "distance_meters": 22487.1
+        },
+        "H09": {
+          "eta_minutes": 23.5367,
+          "distance_meters": 20020.5
+        },
+        "H10": {
+          "eta_minutes": 22.3233,
+          "distance_meters": 20250.7
+        },
+        "H11": {
+          "eta_minutes": 3.72,
+          "distance_meters": 1785.5
+        },
+        "H12": {
+          "eta_minutes": 15.69,
+          "distance_meters": 13440.4
+        }
+      }
+    }
+  }
+}

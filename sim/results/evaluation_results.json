@@ -1,0 +1,590 @@
+{
+  "status": "SIMULATED_DEMONSTRATION_NOT_STATISTICALLY_CONCLUSIVE",
+  "disclaimer": "All readiness reports, acceptance probabilities, drift events, and outcomes are SIMULATED. 40 seeded scenarios represent an initial demonstration, not statistically conclusive or clinically validated evidence.",
+  "seed": 20261220,
+  "scenario_count": 40,
+  "heavy_bleeding_scenarios": 12,
+  "config_version": "default_v1",
+  "config_sha256": "a1b53280a886a197b53259a4bebb52e52b5d922c93358666308219baa38d5ab2",
+  "default_redirect_penalty_min": 8.0,
+  "metrics": {
+    "B1": {
+      "count": 40,
+      "median_time_min": 22.16,
+      "p90_time_min": 75.1,
+      "mean_time_min": 28.1,
+      "non_capable_dispatch_rate_pct": 25.0,
+      "mean_redirects_per_case": 2.45,
+      "mean_pre_alert_lead_time_min": 4.14,
+      "unresolved_count": 0
+    },
+    "B2": {
+      "count": 40,
+      "median_time_min": 21.99,
+      "p90_time_min": 75.1,
+      "mean_time_min": 27.5,
+      "non_capable_dispatch_rate_pct": 25.0,
+      "mean_redirects_per_case": 2.375,
+      "mean_pre_alert_lead_time_min": 4.08,
+      "unresolved_count": 0
+    },
+    "B3": {
+      "count": 40,
+      "median_time_min": 19.37,
+      "p90_time_min": 68.41,
+      "mean_time_min": 24.5,
+      "non_capable_dispatch_rate_pct": 5.0,
+      "mean_redirects_per_case": 2.0,
+      "mean_pre_alert_lead_time_min": 4.58,
+      "unresolved_count": 0
+    },
+    "NIRNAY": {
+      "count": 40,
+      "median_time_min": 15.02,
+      "p90_time_min": 60.41,
+      "mean_time_min": 21.56,
+      "non_capable_dispatch_rate_pct": 2.5,
+      "mean_redirects_per_case": 1.625,
+      "mean_pre_alert_lead_time_min": 5.21,
+      "unresolved_count": 0
+    }
+  },
+  "staleness_breakdown": {
+    "LIVE": {
+      "count": 16,
+      "methods": {
+        "B1": {
+          "count": 16,
+          "median_time_min": 14.38,
+          "p90_time_min": 32.81,
+          "mean_time_min": 16.9,
+          "non_capable_dispatch_rate_pct": 18.8,
+          "mean_redirects_per_case": 1.25,
+          "mean_pre_alert_lead_time_min": 4.57,
+          "unresolved_count": 0
+        },
+        "B2": {
+          "count": 16,
+          "median_time_min": 14.38,
+          "p90_time_min": 28.81,
+          "mean_time_min": 15.9,
+          "non_capable_dispatch_rate_pct": 18.8,
+          "mean_redirects_per_case": 1.125,
+          "mean_pre_alert_lead_time_min": 4.57,
+          "unresolved_count": 0
+        },
+        "B3": {
+          "count": 16,
+          "median_time_min": 14.38,
+          "p90_time_min": 28.81,
+          "mean_time_min": 14.9,
+          "non_capable_dispatch_rate_pct": 6.2,
+          "mean_redirects_per_case": 1.0,
+          "mean_pre_alert_lead_time_min": 4.95,
+          "unresolved_count": 0
+        },
+        "NIRNAY": {
+          "count": 16,
+          "median_time_min": 7.69,
+          "p90_time_min": 31.5,
+          "mean_time_min": 12.4,
+          "non_capable_dispatch_rate_pct": 0.0,
+          "mean_redirects_per_case": 0.688,
+          "mean_pre_alert_lead_time_min": 5.74,
+          "unresolved_count": 0
+        }
+      }
+    },
+    "STALE": {
+      "count": 15,
+      "methods": {
+        "B1": {
+          "count": 15,
+          "median_time_min": 23.69,
+          "p90_time_min": 94.1,
+          "mean_time_min": 38.42,
+          "non_capable_dispatch_rate_pct": 26.7,
+          "mean_redirects_per_case": 3.533,
+          "mean_pre_alert_lead_time_min": 3.78,
+          "unresolved_count": 0
+        },
+        "B2": {
+          "count": 15,
+          "median_time_min": 23.69,
+          "p90_time_min": 97.32,
+          "mean_time_min": 38.41,
+          "non_capable_dispatch_rate_pct": 26.7,
+          "mean_redirects_per_case": 3.533,
+          "mean_pre_alert_lead_time_min": 3.75,
+          "unresolved_count": 0
+        },
+        "B3": {
+          "count": 15,
+          "median_time_min": 23.69,
+          "p90_time_min": 78.12,
+          "mean_time_min": 33.08,
+          "non_capable_dispatch_rate_pct": 6.7,
+          "mean_redirects_per_case": 2.867,
+          "mean_pre_alert_lead_time_min": 4.16,
+          "unresolved_count": 0
+        },
+        "NIRNAY": {
+          "count": 15,
+          "median_time_min": 22.89,
+          "p90_time_min": 65.32,
+          "mean_time_min": 28.82,
+          "non_capable_dispatch_rate_pct": 6.7,
+          "mean_redirects_per_case": 2.333,
+          "mean_pre_alert_lead_time_min": 4.66,
+          "unresolved_count": 0
+        }
+      }
+    },
+    "UNVERIFIED": {
+      "count": 9,
+      "methods": {
+        "B1": {
+          "count": 9,
+          "median_time_min": 23.16,
+          "p90_time_min": 75.19,
+          "mean_time_min": 30.81,
+          "non_capable_dispatch_rate_pct": 33.3,
+          "mean_redirects_per_case": 2.778,
+          "mean_pre_alert_lead_time_min": 3.95,
+          "unresolved_count": 0
+        },
+        "B2": {
+          "count": 9,
+          "median_time_min": 23.16,
+          "p90_time_min": 75.19,
+          "mean_time_min": 29.92,
+          "non_capable_dispatch_rate_pct": 33.3,
+          "mean_redirects_per_case": 2.667,
+          "mean_pre_alert_lead_time_min": 3.79,
+          "unresolved_count": 0
+        },
+        "B3": {
+          "count": 9,
+          "median_time_min": 15.15,
+          "p90_time_min": 69.3,
+          "mean_time_min": 27.25,
+          "non_capable_dispatch_rate_pct": 0.0,
+          "mean_redirects_per_case": 2.333,
+          "mean_pre_alert_lead_time_min": 4.6,
+          "unresolved_count": 0
+        },
+        "NIRNAY": {
+          "count": 9,
+          "median_time_min": 15.15,
+          "p90_time_min": 61.3,
+          "mean_time_min": 25.74,
+          "non_capable_dispatch_rate_pct": 0.0,
+          "mean_redirects_per_case": 2.111,
+          "mean_pre_alert_lead_time_min": 5.17,
+          "unresolved_count": 0
+        }
+      }
+    }
+  },
+  "head_to_head_nirnay_vs": {
+    "B1": {
+      "wins": 19,
+      "ties": 18,
+      "losses": 3,
+      "worst_losses": [
+        {
+          "scenario_id": "S15",
+          "nirnay_time_min": 21.1483,
+          "baseline_time_min": 13.1483,
+          "delta_min": 8.0,
+          "nirnay_first": "H01",
+          "baseline_first": "H01",
+          "nirnay_redirects": 2,
+          "baseline_redirects": 1
+        },
+        {
+          "scenario_id": "S18",
+          "nirnay_time_min": 32.5233,
+          "baseline_time_min": 30.7733,
+          "delta_min": 1.75,
+          "nirnay_first": "H07",
+          "baseline_first": "H01",
+          "nirnay_redirects": 3,
+          "baseline_redirects": 3
+        },
+        {
+          "scenario_id": "S09",
+          "nirnay_time_min": 3.4767,
+          "baseline_time_min": 2.9017,
+          "delta_min": 0.57,
+          "nirnay_first": "H03",
+          "baseline_first": "H04",
+          "nirnay_redirects": 0,
+          "baseline_redirects": 0
+        }
+      ]
+    },
+    "B2": {
+      "wins": 17,
+      "ties": 18,
+      "losses": 5,
+      "worst_losses": [
+        {
+          "scenario_id": "S14",
+          "nirnay_time_min": 30.6617,
+          "baseline_time_min": 22.6617,
+          "delta_min": 8.0,
+          "nirnay_first": "H07",
+          "baseline_first": "H01",
+          "nirnay_redirects": 3,
+          "baseline_redirects": 2
+        },
+        {
+          "scenario_id": "S27",
+          "nirnay_time_min": 32.3317,
+          "baseline_time_min": 24.3317,
+          "delta_min": 8.0,
+          "nirnay_first": "H10",
+          "baseline_first": "H10",
+          "nirnay_redirects": 3,
+          "baseline_redirects": 2
+        },
+        {
+          "scenario_id": "S28",
+          "nirnay_time_min": 15.0333,
+          "baseline_time_min": 7.0333,
+          "delta_min": 8.0,
+          "nirnay_first": "H08",
+          "baseline_first": "H02",
+          "nirnay_redirects": 1,
+          "baseline_redirects": 0
+        },
+        {
+          "scenario_id": "S18",
+          "nirnay_time_min": 32.5233,
+          "baseline_time_min": 30.7733,
+          "delta_min": 1.75,
+          "nirnay_first": "H07",
+          "baseline_first": "H01",
+          "nirnay_redirects": 3,
+          "baseline_redirects": 3
+        },
+        {
+          "scenario_id": "S09",
+          "nirnay_time_min": 3.4767,
+          "baseline_time_min": 2.9017,
+          "delta_min": 0.57,
+          "nirnay_first": "H03",
+          "baseline_first": "H04",
+          "nirnay_redirects": 0,
+          "baseline_redirects": 0
+        }
+      ]
+    },
+    "B3": {
+      "wins": 12,
+      "ties": 23,
+      "losses": 5,
+      "worst_losses": [
+        {
+          "scenario_id": "S14",
+          "nirnay_time_min": 30.6617,
+          "baseline_time_min": 22.6617,
+          "delta_min": 8.0,
+          "nirnay_first": "H07",
+          "baseline_first": "H01",
+          "nirnay_redirects": 3,
+          "baseline_redirects": 2
+        },
+        {
+          "scenario_id": "S27",
+          "nirnay_time_min": 32.3317,
+          "baseline_time_min": 24.3317,
+          "delta_min": 8.0,
+          "nirnay_first": "H10",
+          "baseline_first": "H10",
+          "nirnay_redirects": 3,
+          "baseline_redirects": 2
+        },
+        {
+          "scenario_id": "S28",
+          "nirnay_time_min": 15.0333,
+          "baseline_time_min": 7.0333,
+          "delta_min": 8.0,
+          "nirnay_first": "H08",
+          "baseline_first": "H02",
+          "nirnay_redirects": 1,
+          "baseline_redirects": 0
+        },
+        {
+          "scenario_id": "S18",
+          "nirnay_time_min": 32.5233,
+          "baseline_time_min": 30.7733,
+          "delta_min": 1.75,
+          "nirnay_first": "H07",
+          "baseline_first": "H01",
+          "nirnay_redirects": 3,
+          "baseline_redirects": 3
+        },
+        {
+          "scenario_id": "S09",
+          "nirnay_time_min": 3.4767,
+          "baseline_time_min": 2.9017,
+          "delta_min": 0.57,
+          "nirnay_first": "H03",
+          "baseline_first": "H04",
+          "nirnay_redirects": 0,
+          "baseline_redirects": 0
+        }
+      ]
+    }
+  },
+  "sensitivity": {
+    "refusal_penalty_sweep": [
+      {
+        "penalty_min": 4.0,
+        "methods": {
+          "B1": {
+            "count": 40,
+            "median_time_min": 14.3,
+            "p90_time_min": 47.1,
+            "mean_time_min": 18.3,
+            "non_capable_dispatch_rate_pct": 25.0,
+            "mean_redirects_per_case": 2.45,
+            "mean_pre_alert_lead_time_min": 4.14,
+            "unresolved_count": 0
+          },
+          "B2": {
+            "count": 40,
+            "median_time_min": 14.13,
+            "p90_time_min": 47.1,
+            "mean_time_min": 18.0,
+            "non_capable_dispatch_rate_pct": 25.0,
+            "mean_redirects_per_case": 2.375,
+            "mean_pre_alert_lead_time_min": 4.08,
+            "unresolved_count": 0
+          },
+          "B3": {
+            "count": 40,
+            "median_time_min": 13.23,
+            "p90_time_min": 44.01,
+            "mean_time_min": 16.5,
+            "non_capable_dispatch_rate_pct": 5.0,
+            "mean_redirects_per_case": 2.0,
+            "mean_pre_alert_lead_time_min": 4.58,
+            "unresolved_count": 0
+          },
+          "NIRNAY": {
+            "count": 40,
+            "median_time_min": 11.02,
+            "p90_time_min": 40.01,
+            "mean_time_min": 15.42,
+            "non_capable_dispatch_rate_pct": 5.0,
+            "mean_redirects_per_case": 1.725,
+            "mean_pre_alert_lead_time_min": 4.91,
+            "unresolved_count": 0
+          }
+        }
+      },
+      {
+        "penalty_min": 8.0,
+        "methods": {
+          "B1": {
+            "count": 40,
+            "median_time_min": 22.16,
+            "p90_time_min": 75.1,
+            "mean_time_min": 28.1,
+            "non_capable_dispatch_rate_pct": 25.0,
+            "mean_redirects_per_case": 2.45,
+            "mean_pre_alert_lead_time_min": 4.14,
+            "unresolved_count": 0
+          },
+          "B2": {
+            "count": 40,
+            "median_time_min": 21.99,
+            "p90_time_min": 75.1,
+            "mean_time_min": 27.5,
+            "non_capable_dispatch_rate_pct": 25.0,
+            "mean_redirects_per_case": 2.375,
+            "mean_pre_alert_lead_time_min": 4.08,
+            "unresolved_count": 0
+          },
+          "B3": {
+            "count": 40,
+            "median_time_min": 19.37,
+            "p90_time_min": 68.41,
+            "mean_time_min": 24.5,
+            "non_capable_dispatch_rate_pct": 5.0,
+            "mean_redirects_per_case": 2.0,
+            "mean_pre_alert_lead_time_min": 4.58,
+            "unresolved_count": 0
+          },
+          "NIRNAY": {
+            "count": 40,
+            "median_time_min": 15.02,
+            "p90_time_min": 60.41,
+            "mean_time_min": 21.56,
+            "non_capable_dispatch_rate_pct": 2.5,
+            "mean_redirects_per_case": 1.625,
+            "mean_pre_alert_lead_time_min": 5.21,
+            "unresolved_count": 0
+          }
+        }
+      },
+      {
+        "penalty_min": 12.0,
+        "methods": {
+          "B1": {
+            "count": 40,
+            "median_time_min": 28.5,
+            "p90_time_min": 103.1,
+            "mean_time_min": 37.9,
+            "non_capable_dispatch_rate_pct": 25.0,
+            "mean_redirects_per_case": 2.45,
+            "mean_pre_alert_lead_time_min": 4.14,
+            "unresolved_count": 0
+          },
+          "B2": {
+            "count": 40,
+            "median_time_min": 29.23,
+            "p90_time_min": 103.1,
+            "mean_time_min": 37.0,
+            "non_capable_dispatch_rate_pct": 25.0,
+            "mean_redirects_per_case": 2.375,
+            "mean_pre_alert_lead_time_min": 4.08,
+            "unresolved_count": 0
+          },
+          "B3": {
+            "count": 40,
+            "median_time_min": 24.64,
+            "p90_time_min": 92.81,
+            "mean_time_min": 32.5,
+            "non_capable_dispatch_rate_pct": 5.0,
+            "mean_redirects_per_case": 2.0,
+            "mean_pre_alert_lead_time_min": 4.58,
+            "unresolved_count": 0
+          },
+          "NIRNAY": {
+            "count": 40,
+            "median_time_min": 19.02,
+            "p90_time_min": 80.81,
+            "mean_time_min": 27.86,
+            "non_capable_dispatch_rate_pct": 2.5,
+            "mean_redirects_per_case": 1.6,
+            "mean_pre_alert_lead_time_min": 5.47,
+            "unresolved_count": 0
+          }
+        }
+      },
+      {
+        "penalty_min": 16.0,
+        "methods": {
+          "B1": {
+            "count": 40,
+            "median_time_min": 34.5,
+            "p90_time_min": 131.1,
+            "mean_time_min": 47.7,
+            "non_capable_dispatch_rate_pct": 25.0,
+            "mean_redirects_per_case": 2.45,
+            "mean_pre_alert_lead_time_min": 4.14,
+            "unresolved_count": 0
+          },
+          "B2": {
+            "count": 40,
+            "median_time_min": 37.23,
+            "p90_time_min": 131.1,
+            "mean_time_min": 46.5,
+            "non_capable_dispatch_rate_pct": 25.0,
+            "mean_redirects_per_case": 2.375,
+            "mean_pre_alert_lead_time_min": 4.08,
+            "unresolved_count": 0
+          },
+          "B3": {
+            "count": 40,
+            "median_time_min": 28.64,
+            "p90_time_min": 117.21,
+            "mean_time_min": 40.5,
+            "non_capable_dispatch_rate_pct": 5.0,
+            "mean_redirects_per_case": 2.0,
+            "mean_pre_alert_lead_time_min": 4.58,
+            "unresolved_count": 0
+          },
+          "NIRNAY": {
+            "count": 40,
+            "median_time_min": 24.03,
+            "p90_time_min": 80.53,
+            "mean_time_min": 34.58,
+            "non_capable_dispatch_rate_pct": 2.5,
+            "mean_redirects_per_case": 1.6,
+            "mean_pre_alert_lead_time_min": 5.87,
+            "unresolved_count": 0
+          }
+        }
+      }
+    ],
+    "freshness_decay_tau_sweep": [
+      {
+        "decay_tau_min": 30.0,
+        "NIRNAY": {
+          "count": 40,
+          "median_time_min": 15.02,
+          "p90_time_min": 60.41,
+          "mean_time_min": 21.97,
+          "non_capable_dispatch_rate_pct": 2.5,
+          "mean_redirects_per_case": 1.675,
+          "mean_pre_alert_lead_time_min": 5.18,
+          "unresolved_count": 0
+        }
+      },
+      {
+        "decay_tau_min": 60.0,
+        "NIRNAY": {
+          "count": 40,
+          "median_time_min": 15.02,
+          "p90_time_min": 60.41,
+          "mean_time_min": 21.96,
+          "non_capable_dispatch_rate_pct": 2.5,
+          "mean_redirects_per_case": 1.675,
+          "mean_pre_alert_lead_time_min": 5.21,
+          "unresolved_count": 0
+        }
+      },
+      {
+        "decay_tau_min": 90.0,
+        "NIRNAY": {
+          "count": 40,
+          "median_time_min": 15.02,
+          "p90_time_min": 60.41,
+          "mean_time_min": 21.56,
+          "non_capable_dispatch_rate_pct": 2.5,
+          "mean_redirects_per_case": 1.625,
+          "mean_pre_alert_lead_time_min": 5.21,
+          "unresolved_count": 0
+        }
+      },
+      {
+        "decay_tau_min": 180.0,
+        "NIRNAY": {
+          "count": 40,
+          "median_time_min": 14.95,
+          "p90_time_min": 60.41,
+          "mean_time_min": 21.01,
+          "non_capable_dispatch_rate_pct": 2.5,
+          "mean_redirects_per_case": 1.55,
+          "mean_pre_alert_lead_time_min": 5.26,
+          "unresolved_count": 0
+        }
+      }
+    ],
+    "eta_perturbation_stability": {
+      "perturbation": "\u00b130%",
+      "top1_stability_pct": {
+        "B1": 100.0,
+        "B2": 75.0,
+        "B3": 75.0,
+        "NIRNAY": 82.5
+      }
+    }
+  },
+  "scenarios_saved_count": 40
+}
