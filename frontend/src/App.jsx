@@ -1,14 +1,366 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import {
+  clearSession,
+  createCase,
+  fetchAmbulances,
+  fetchCase,
+  fetchCaseAudit,
+  fetchConfigVersion,
+  fetchHospitals,
+  fetchMe,
+  fetchRankedHospitals,
+  getStoredToken,
+  getStoredUser,
+  login,
+  logout,
+  rankCase,
+  saveSession,
+} from "./api.js";
+import CaseIntakeForm from "./components/CaseIntakeForm.jsx";
+import LoginScreen from "./components/LoginScreen.jsx";
+import MumbaiMap from "./components/MumbaiMap.jsx";
+import RankingPanel from "./components/RankingPanel.jsx";
+
+const POLL_INTERVAL_MS = 2500; // Spec §11.2: REST polling every 2–3 seconds (no WebSockets)
+const DEFAULT_PICKUP = { lat: 19.0176, lon: 72.8428 }; // Dadar / Parel demo starting point
+
+function makeIdempotencyKey(prefix) {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
 export default function App() {
+  const [user, setUser] = useState(() => (getStoredToken() ? getStoredUser() : null));
+  const [authChecking, setAuthChecking] = useState(() => Boolean(getStoredToken()));
+  const [loginLoading, setLoginLoading] = useState(false);
+  const [loginError, setLoginError] = useState("");
+  const [sessionNotice, setSessionNotice] = useState("");
+
+  const [configMeta, setConfigMeta] = useState(null);
+  const [hospitals, setHospitals] = useState([]);
+  const [ambulances, setAmbulances] = useState([]);
+  const [bootstrapError, setBootstrapError] = useState("");
+
+  const [pickup, setPickup] = useState(DEFAULT_PICKUP);
+  const [activeCase, setActiveCase] = useState(null);
+  const [ranking, setRanking] = useState(null);
+  const [auditEvents, setAuditEvents] = useState([]);
+  const [selectedHospitalCode, setSelectedHospitalCode] = useState(null);
+
+  const [submitting, setSubmitting] = useState(false);
+  const [rankingLoading, setRankingLoading] = useState(false);
+  const [rankingError, setRankingError] = useState("");
+  const [routingUnavailable, setRoutingUnavailable] = useState(false);
+  const [lastPollAt, setLastPollAt] = useState(null);
+
+  const pollTimerRef = useRef(null);
+
+  const handleUnauthorized = useCallback((msg) => {
+    clearSession();
+    setUser(null);
+    setActiveCase(null);
+    setRanking(null);
+    setAuditEvents([]);
+    setSelectedHospitalCode(null);
+    setSessionNotice(msg || "Session expired. Please sign in again.");
+  }, []);
+
+  const loadWorkspaceData = useCallback(async () => {
+    setBootstrapError("");
+    try {
+      const [cfg, hospList, ambList] = await Promise.all([
+        fetchConfigVersion(handleUnauthorized),
+        fetchHospitals(handleUnauthorized),
+        fetchAmbulances(handleUnauthorized),
+      ]);
+      setConfigMeta(cfg);
+      setHospitals(hospList);
+      setAmbulances(ambList);
+    } catch (err) {
+      if (err.status !== 401) {
+        setBootstrapError(err.message);
+      }
+    }
+  }, [handleUnauthorized]);
+
+  // Verify stored token on startup
+  useEffect(() => {
+    let active = true;
+    const token = getStoredToken();
+    if (!token) {
+      setAuthChecking(false);
+      return undefined;
+    }
+    fetchMe(handleUnauthorized)
+      .then((me) => {
+        if (!active) return;
+        setUser(me);
+        setAuthChecking(false);
+      })
+      .catch(() => {
+        if (!active) return;
+        setAuthChecking(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [handleUnauthorized]);
+
+  useEffect(() => {
+    if (user && (user.role === "DISPATCHER" || user.role === "ADMIN")) {
+      loadWorkspaceData();
+    }
+  }, [user, loadWorkspaceData]);
+
+  // REST polling scaffold: runs ONLY while viewing an active case (2.5 s interval)
+  useEffect(() => {
+    if (!user || !activeCase?.case_id) {
+      if (pollTimerRef.current) {
+        clearInterval(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
+      return undefined;
+    }
+
+    const caseId = activeCase.case_id;
+    let cancelled = false;
+
+    const pollOnce = async () => {
+      try {
+        const [caseData, auditData] = await Promise.all([
+          fetchCase(caseId, handleUnauthorized),
+          fetchCaseAudit(caseId, handleUnauthorized),
+        ]);
+        if (cancelled) return;
+        setActiveCase(caseData);
+        setAuditEvents(auditData.events || []);
+        setLastPollAt(new Date());
+
+        try {
+          const latestRank = await fetchRankedHospitals(caseId, handleUnauthorized);
+          if (!cancelled && latestRank) {
+            setRanking((prev) => (prev && prev.id === latestRank.id ? prev : latestRank));
+          }
+        } catch (rankErr) {
+          // 404 before first snapshot is expected; ignore during polling
+          if (rankErr.status !== 404 && rankErr.status !== 401 && !cancelled) {
+            setRankingError(rankErr.message);
+          }
+        }
+      } catch (err) {
+        if (!cancelled && err.status !== 401) {
+          setRankingError(err.message);
+        }
+      }
+    };
+
+    pollTimerRef.current = setInterval(pollOnce, POLL_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      if (pollTimerRef.current) {
+        clearInterval(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
+    };
+  }, [user, activeCase?.case_id, handleUnauthorized]);
+
+  const handleLogin = async (username, password) => {
+    setLoginError("");
+    setSessionNotice("");
+    setLoginLoading(true);
+    try {
+      const data = await login(username, password);
+      saveSession(data.token, data.user);
+      setUser(data.user);
+    } catch (err) {
+      setLoginError(err.message);
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await logout(handleUnauthorized);
+    } catch {
+      // clear local session regardless
+    }
+    clearSession();
+    setUser(null);
+    setActiveCase(null);
+    setRanking(null);
+    setAuditEvents([]);
+    setSelectedHospitalCode(null);
+    setSessionNotice("");
+  };
+
+  const executeRanking = async (caseId) => {
+    setRankingLoading(true);
+    setRankingError("");
+    setRoutingUnavailable(false);
+    try {
+      const snap = await rankCase(caseId, makeIdempotencyKey("rank"), handleUnauthorized);
+      setRanking(snap);
+      setSelectedHospitalCode(snap.plan_a?.hospital_code || null);
+      const [caseData, auditData] = await Promise.all([
+        fetchCase(caseId, handleUnauthorized),
+        fetchCaseAudit(caseId, handleUnauthorized),
+      ]);
+      setActiveCase(caseData);
+      setAuditEvents(auditData.events || []);
+      setLastPollAt(new Date());
+    } catch (err) {
+      if (err.errorCode === "OSRM_UNAVAILABLE" || err.status === 503) {
+        setRoutingUnavailable(true);
+      }
+      setRanking(null);
+      setRankingError(err.message);
+      try {
+        const auditData = await fetchCaseAudit(caseId, handleUnauthorized);
+        setAuditEvents(auditData.events || []);
+      } catch {
+        // leave existing audit list
+      }
+    } finally {
+      setRankingLoading(false);
+    }
+  };
+
+  const handleCreateAndRank = async (payload) => {
+    setSubmitting(true);
+    setRankingError("");
+    setRoutingUnavailable(false);
+    try {
+      const created = await createCase(payload, makeIdempotencyKey("case"), handleUnauthorized);
+      setActiveCase(created);
+      setRanking(null);
+      setSelectedHospitalCode(null);
+      await executeRanking(created.case_id);
+      return true;
+    } catch (err) {
+      setRankingError(err.message);
+      return false;
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleResetCase = () => {
+    setActiveCase(null);
+    setRanking(null);
+    setAuditEvents([]);
+    setSelectedHospitalCode(null);
+    setRankingError("");
+    setRoutingUnavailable(false);
+    setLastPollAt(null);
+  };
+
+  if (authChecking) {
+    return (
+      <div className="login-shell">
+        <div className="login-card">
+          <span className="brand-mark">NIRNAY</span>
+          <p className="login-subtitle" style={{ marginBottom: 0 }}>
+            Checking session...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <LoginScreen
+        onLogin={handleLogin}
+        error={loginError}
+        loading={loginLoading}
+        sessionNotice={sessionNotice}
+      />
+    );
+  }
+
+  if (user.role !== "DISPATCHER" && user.role !== "ADMIN") {
+    return (
+      <div className="login-shell">
+        <div className="login-card">
+          <span className="brand-mark">Restricted</span>
+          <h1>Dispatcher Access Only</h1>
+          <p className="login-subtitle">
+            Signed in as <strong>{user.username}</strong> ({user.role}
+            {user.hospital_code ? ` · ${user.hospital_code}` : ""}). Use a
+            dispatcher account to open this console.
+          </p>
+          <button className="btn btn-primary" type="button" onClick={handleLogout}>
+            Sign Out
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <main style={{ fontFamily: "system-ui, sans-serif", padding: "2rem" }}>
-      <h1>NIRNAY — Mumbai MVP (Phase 0 Skeleton)</h1>
-      <p>
-        <strong>SIMULATED PROTOTYPE:</strong> No matching logic or live data
-        is connected yet.
-      </p>
-      <p style={{ fontSize: "0.875rem", color: "#555" }}>
-        Map attribution (future map views): &copy; OpenStreetMap contributors.
-      </p>
-    </main>
+    <div className="app-shell">
+      <header className="topbar">
+        <div className="topbar-left">
+          <span className="topbar-title">NIRNAY</span>
+          <span className="topbar-sep">|</span>
+          <span className="topbar-meta">Mumbai Dispatch</span>
+          <span className="pill pill-simulated">SIMULATED</span>
+          {configMeta && (
+            <span className="topbar-meta mono">{configMeta.version}</span>
+          )}
+        </div>
+        <div className="topbar-right">
+          <span className="topbar-meta" title="Auto-refresh interval">
+            <span className={`polling-dot ${activeCase ? "" : "paused"}`} />{" "}
+            {activeCase
+              ? `Auto-refresh 2.5s${lastPollAt ? ` · ${lastPollAt.toLocaleTimeString()}` : ""}`
+              : "Idle"}
+          </span>
+          <span className="topbar-meta">
+            <strong>{user.username}</strong> ({user.role})
+          </span>
+          <button type="button" className="btn btn-ghost" onClick={handleLogout}>
+            Sign Out
+          </button>
+        </div>
+      </header>
+
+      {bootstrapError && (
+        <div className="banner banner-error" style={{ margin: "0.5rem 1rem 0" }}>
+          Could not load hospitals or config: {bootstrapError}
+        </div>
+      )}
+
+      <main className="workspace">
+        <CaseIntakeForm
+          pickup={pickup}
+          onPickupChange={setPickup}
+          ambulances={ambulances}
+          onSubmitCase={handleCreateAndRank}
+          submitting={submitting || rankingLoading}
+          activeCase={activeCase}
+          onResetCase={handleResetCase}
+          auditEvents={auditEvents}
+        />
+        <MumbaiMap
+          hospitals={hospitals}
+          pickup={pickup}
+          onSelectPickup={setPickup}
+          ranking={ranking}
+          selectedHospitalCode={selectedHospitalCode}
+          onSelectHospital={setSelectedHospitalCode}
+        />
+        <RankingPanel
+          ranking={ranking}
+          rankingLoading={rankingLoading}
+          rankingError={rankingError}
+          routingUnavailable={routingUnavailable}
+          selectedHospitalCode={selectedHospitalCode}
+          onSelectHospital={setSelectedHospitalCode}
+          onRefreshRanking={() => activeCase && executeRanking(activeCase.case_id)}
+          hasActiveCase={Boolean(activeCase)}
+        />
+      </main>
+    </div>
   );
 }

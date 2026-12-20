@@ -1,0 +1,272 @@
+import React from "react";
+import WhyHospitalPanel from "./WhyHospitalPanel.jsx";
+
+function freshnessPillClass(state) {
+  if (state === "LIVE") return "pill pill-live";
+  if (state === "STALE") return "pill pill-stale";
+  return "pill pill-unverified";
+}
+
+function fmtAge(ageMin) {
+  if (ageMin === null || ageMin === undefined) return "no report";
+  return `${Number(ageMin).toFixed(0)}m`;
+}
+
+function displayName(shortName) {
+  return String(shortName || "").replace(/\s+Hospital$/i, "").trim();
+}
+
+function formatPlanSummary(ranking) {
+  const a = ranking?.plan_a;
+  const b = ranking?.plan_b;
+  if (!a) return null;
+  const aName = displayName(a.hospital_short_name);
+  const aTime = Number(a.expected_time_min).toFixed(1);
+  if (!b) {
+    return `${aName} is the only eligible hospital at ${aTime} min.`;
+  }
+  const bName = displayName(b.hospital_short_name);
+  const bTime = Number(b.expected_time_min).toFixed(1);
+  const note = ranking?.plan_b_corridor_note;
+  if (note && note.enabled && note.preferred_different_corridor) {
+    return `${aName} is first at ${aTime} min. ${bName} is next at ${bTime} min, on a different route corridor.`;
+  }
+  if (note && note.enabled && !note.preferred_different_corridor) {
+    return `${aName} is first at ${aTime} min. ${bName} is next at ${bTime} min. No alternate corridor within time limit.`;
+  }
+  return `${aName} is first at ${aTime} min. ${bName} is next at ${bTime} min.`;
+}
+
+export default function RankingPanel({
+  ranking,
+  rankingLoading,
+  rankingError,
+  routingUnavailable,
+  selectedHospitalCode,
+  onSelectHospital,
+  onRefreshRanking,
+  hasActiveCase,
+}) {
+  const allRows = ranking
+    ? [...(ranking.eligible || []), ...(ranking.excluded || [])]
+    : [];
+  const selectedRow =
+    allRows.find((r) => r.hospital_code === selectedHospitalCode) ||
+    ranking?.plan_a ||
+    null;
+
+  const planSummary = formatPlanSummary(ranking);
+
+  return (
+    <aside className="panel">
+      <div className="panel-header">
+        <h2>Hospitals</h2>
+        <div style={{ display: "flex", gap: "0.4rem", alignItems: "center" }}>
+          <span className="pill pill-simulated">SIMULATED</span>
+          {hasActiveCase && (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={onRefreshRanking}
+              disabled={rankingLoading}
+            >
+              Refresh
+            </button>
+          )}
+        </div>
+      </div>
+
+      {rankingLoading && (
+        <div className="banner banner-info">Checking road times and options...</div>
+      )}
+
+      {routingUnavailable && (
+        <div className="banner banner-error">
+          <strong>Routing unavailable.</strong> Cannot estimate road times right
+          now. No fallback distances used.
+        </div>
+      )}
+
+      {!routingUnavailable && rankingError && (
+        <div className="banner banner-error">{rankingError}</div>
+      )}
+
+      {!ranking && !rankingLoading && !rankingError && (
+        <div className="banner">
+          Enter emergency details to find suitable hospitals.
+        </div>
+      )}
+
+      {ranking && !ranking.plan_a && (
+        <div className="banner banner-warn">
+          <strong>No suitable hospital found.</strong> Review excluded entries
+          and decide manually.
+        </div>
+      )}
+
+      {ranking && ranking.plan_a && (
+        <>
+          <div className="plan-grid">
+            <div
+              className={`plan-card plan-a ${
+                selectedRow?.hospital_code === ranking.plan_a.hospital_code
+                  ? "selected"
+                  : ""
+              }`}
+              onClick={() => onSelectHospital(ranking.plan_a.hospital_code)}
+            >
+              <div className="plan-card-title">
+                <span className="pill pill-plan-a">Plan A</span>
+                <span className={freshnessPillClass(ranking.plan_a.freshness_state)}>
+                  {ranking.plan_a.freshness_state}
+                </span>
+              </div>
+              <div className="plan-card-name">
+                {ranking.plan_a.hospital_code} · {ranking.plan_a.hospital_short_name}
+              </div>
+              <div className="plan-metric mono">
+                {Number(ranking.plan_a.expected_time_min).toFixed(1)} min
+              </div>
+              <div className="plan-sub mono">
+                ETA {Number(ranking.plan_a.eta_minutes).toFixed(1)}m · p{" "}
+                {Number(ranking.plan_a.p_acceptance).toFixed(2)}
+              </div>
+            </div>
+
+            {ranking.plan_b ? (
+              <div
+                className={`plan-card plan-b ${
+                  selectedRow?.hospital_code === ranking.plan_b.hospital_code
+                    ? "selected"
+                    : ""
+                }`}
+                onClick={() => onSelectHospital(ranking.plan_b.hospital_code)}
+              >
+                <div className="plan-card-title">
+                  <span className="pill pill-plan-b">Plan B</span>
+                  <span className={freshnessPillClass(ranking.plan_b.freshness_state)}>
+                    {ranking.plan_b.freshness_state}
+                  </span>
+                </div>
+                <div className="plan-card-name">
+                  {ranking.plan_b.hospital_code} · {ranking.plan_b.hospital_short_name}
+                </div>
+                <div className="plan-metric mono">
+                  {Number(ranking.plan_b.expected_time_min).toFixed(1)} min
+                </div>
+                <div className="plan-sub mono">
+                  ETA {Number(ranking.plan_b.eta_minutes).toFixed(1)}m · p{" "}
+                  {Number(ranking.plan_b.p_acceptance).toFixed(2)}
+                </div>
+              </div>
+            ) : (
+              <div className="plan-card">
+                <div className="plan-card-title">
+                  <span className="pill">Plan B</span>
+                </div>
+                <div className="plan-sub">No backup available.</div>
+              </div>
+            )}
+          </div>
+
+          {planSummary && <p className="summary-line">{planSummary}</p>}
+        </>
+      )}
+
+      {ranking && ranking.eligible?.length > 0 && (
+        <>
+          <div className="section-subhead">
+            Eligible ({ranking.eligible.length})
+          </div>
+          <div className="candidate-list">
+            {ranking.eligible.map((row) => {
+              const isSel = selectedRow?.hospital_code === row.hospital_code;
+              return (
+                <div
+                  key={row.hospital_code}
+                  className={`candidate-row ${isSel ? "selected" : ""}`}
+                  onClick={() => onSelectHospital(row.hospital_code)}
+                >
+                  <div className="row-top">
+                    <span className="row-name">
+                      #{row.rank} {row.hospital_code} · {row.hospital_short_name}
+                    </span>
+                    <div style={{ display: "flex", gap: "0.3rem" }}>
+                      {row.plan_role === "Plan A" && (
+                        <span className="pill pill-plan-a">A</span>
+                      )}
+                      {row.plan_role === "Plan B" && (
+                        <span className="pill pill-plan-b">B</span>
+                      )}
+                      <span className={freshnessPillClass(row.freshness_state)}>
+                        {row.freshness_state} ({fmtAge(row.report_age_minutes)})
+                      </span>
+                    </div>
+                  </div>
+                  <div className="row-metrics mono">
+                    <div>
+                      ETA<strong>{Number(row.eta_minutes).toFixed(1)}m</strong>
+                    </div>
+                    <div>
+                      p_rep<strong>{Number(row.p_reported).toFixed(2)}</strong>
+                    </div>
+                    <div>
+                      p_prior<strong>{Number(row.p_prior).toFixed(2)}</strong>
+                    </div>
+                    <div>
+                      E[T] / p
+                      <strong>
+                        {Number(row.expected_time_min).toFixed(1)}m /{" "}
+                        {Number(row.p_acceptance).toFixed(2)}
+                      </strong>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      {ranking && ranking.excluded?.length > 0 && (
+        <>
+          <div className="section-subhead" style={{ color: "var(--danger)" }}>
+            Excluded ({ranking.excluded.length})
+          </div>
+          <div className="candidate-list">
+            {ranking.excluded.map((row) => {
+              const isSel = selectedRow?.hospital_code === row.hospital_code;
+              return (
+                <div
+                  key={row.hospital_code}
+                  className={`candidate-row excluded ${isSel ? "selected" : ""}`}
+                  onClick={() => onSelectHospital(row.hospital_code)}
+                >
+                  <div className="row-top">
+                    <span className="row-name">
+                      {row.hospital_code} · {row.hospital_short_name}
+                    </span>
+                    <span className="pill pill-excluded">Excluded</span>
+                  </div>
+                  <div style={{ fontSize: "11.5px", color: "#e5b5b5" }}>
+                    {(row.exclusion_reasons || []).join(" · ")}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      {selectedRow && <WhyHospitalPanel row={selectedRow} ranking={ranking} />}
+
+      {ranking && (
+        <div className="disclaimer-box">
+          Static road estimates (no live traffic). Readiness, capabilities, and
+          scores are <strong>SIMULATED</strong> estimates — not clinical
+          advice. Config: <span className="mono">{ranking.config_version}</span>
+        </div>
+      )}
+    </aside>
+  );
+}

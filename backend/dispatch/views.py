@@ -2,15 +2,22 @@
 
 from __future__ import annotations
 
+from django.contrib.auth import authenticate
 from django.shortcuts import get_object_or_404
 from rest_framework import status
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.authtoken.models import Token
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from dispatch.models import AuditEvent, EmergencyCase, Hospital, RankingSnapshot
+from dispatch.models import Ambulance, AuditEvent, EmergencyCase, Hospital, RankingSnapshot
 from dispatch.osrm import OSRMUnavailableError
-from dispatch.permissions import CanAccessCase, CanAccessHospital, IsDispatcherOrAdmin
+from dispatch.permissions import (
+    CanAccessCase,
+    CanAccessHospital,
+    IsDispatcherOrAdmin,
+    get_user_profile,
+)
 from dispatch.serializers import (
     AuditEventSerializer,
     CaseCreateSerializer,
@@ -195,3 +202,103 @@ class HospitalDetailView(APIView):
         hospital = get_object_or_404(Hospital, code=code)
         self.check_object_permissions(request, hospital)
         return Response(HospitalDetailSerializer(hospital).data)
+
+
+class HospitalListView(APIView):
+    """GET /api/hospitals/ — Dispatchers/Admins get all active hospitals; Hospital users only own."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        profile = get_user_profile(request.user)
+        qs = (
+            Hospital.objects.filter(active=True)
+            .prefetch_related("capabilities", "readiness_reports")
+            .order_by("code")
+        )
+        if not request.user.is_superuser and profile is not None and profile.role == "HOSPITAL":
+            qs = qs.filter(pk=profile.hospital_id)
+        elif not request.user.is_superuser and (
+            profile is None or profile.role not in {"DISPATCHER", "ADMIN"}
+        ):
+            return Response(
+                {"detail": "You do not have permission to list hospitals."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        return Response(HospitalDetailSerializer(qs, many=True).data)
+
+
+class AmbulanceListView(APIView):
+    """GET /api/ambulances/ — demo simulated ambulances for dispatcher intake."""
+
+    permission_classes = [IsAuthenticated, IsDispatcherOrAdmin]
+
+    def get(self, request):
+        rows = [
+            {
+                "call_sign": a.call_sign,
+                "current_lat": a.current_lat,
+                "current_lon": a.current_lon,
+                "status": a.status,
+                "simulated": a.simulated,
+            }
+            for a in Ambulance.objects.order_by("call_sign")
+        ]
+        return Response(rows)
+
+
+def _serialize_auth_user(user) -> dict:
+    profile = get_user_profile(user)
+    return {
+        "username": user.username,
+        "role": profile.role if profile is not None else ("ADMIN" if user.is_superuser else "UNKNOWN"),
+        "hospital_code": profile.hospital.code if (profile and profile.hospital_id) else None,
+    }
+
+
+class AuthLoginView(APIView):
+    """POST /api/auth/login/ — issue a DRF token for valid credentials."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        username = request.data.get("username") if isinstance(request.data, dict) else None
+        password = request.data.get("password") if isinstance(request.data, dict) else None
+        if not username or not password:
+            return Response(
+                {"detail": "Username and password are required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        user = authenticate(request, username=str(username).strip(), password=str(password))
+        if user is None:
+            return Response(
+                {"detail": "Invalid username or password."},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+        token, _ = Token.objects.get_or_create(user=user)
+        return Response(
+            {
+                "token": token.key,
+                "user": _serialize_auth_user(user),
+            }
+        )
+
+
+class AuthLogoutView(APIView):
+    """POST /api/auth/logout/ — revoke the caller's DRF auth token."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        if isinstance(request.auth, Token):
+            request.auth.delete()
+        return Response({"detail": "Signed out."})
+
+
+class AuthMeView(APIView):
+    """GET /api/auth/me/ — return the authenticated user's role/scope."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        return Response(_serialize_auth_user(request.user))

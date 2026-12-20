@@ -299,3 +299,37 @@ class Phase2BackendTests(TestCase):
             evt.save()
         with self.assertRaises(PermissionError):
             evt.delete()
+
+    def test_auth_login_me_logout_and_scoped_hospital_list(self):
+        anon = self._client()
+        bad_login = anon.post(
+            "/api/auth/login/",
+            {"username": "dispatcher", "password": "wrong-password"},
+            format="json",
+        )
+        self.assertEqual(bad_login.status_code, 401)
+
+        ok_login = anon.post(
+            "/api/auth/login/",
+            {"username": "dispatcher", "password": "test-only-demo-password"},
+            format="json",
+        )
+        self.assertEqual(ok_login.status_code, 200)
+        token = ok_login.data["token"]
+        self.assertEqual(ok_login.data["user"]["role"], "DISPATCHER")
+
+        disp = self._client(token)
+        self.assertEqual(disp.get("/api/auth/me/").data["username"], "dispatcher")
+        self.assertEqual(len(disp.get("/api/hospitals/").data), 12)
+        self.assertEqual(len(disp.get("/api/ambulances/").data), 3)
+
+        # Hospital user list is strictly scoped to own hospital (1 row)
+        h01 = self._client(self.h01_token)
+        h_list = h01.get("/api/hospitals/")
+        self.assertEqual(h_list.status_code, 200)
+        self.assertEqual([h["code"] for h in h_list.data], ["H01"])
+        self.assertEqual(h01.get("/api/ambulances/").status_code, 403)
+
+        # Logout revokes token
+        self.assertEqual(disp.post("/api/auth/logout/").status_code, 200)
+        self.assertEqual(disp.get("/api/auth/me/").status_code, 401)
