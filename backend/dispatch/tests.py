@@ -1351,3 +1351,131 @@ class Phase9ResetDemoTests(TestCase):
         event = AuditEvent.objects.first()
         with self.assertRaises(PermissionError):
             event.delete()
+
+
+class JudgeDemoAccessTests(TestCase):
+    """Verify safe public judge demo configuration, RBAC, and admin/H03-H12 lockdown."""
+
+    PUBLIC_PW = "NirnayDemo!2026"
+    ADMIN_PW = "TestOnly-PrivateAdmin#9876"
+
+    def setUp(self):
+        with patch.dict("os.environ", {"DEMO_USER_PASSWORD": "initial-seed-password"}):
+            call_command("seed_demo", stdout=io.StringIO())
+
+    def test_refuses_missing_or_shared_or_short_admin_password(self):
+        with patch.dict("os.environ", {"DEMO_USER_PASSWORD": "", "ADMIN_USER_PASSWORD": self.ADMIN_PW}):
+            with self.assertRaises(CommandError):
+                call_command("configure_demo_access", stdout=io.StringIO())
+        with patch.dict("os.environ", {"DEMO_USER_PASSWORD": self.PUBLIC_PW}, clear=False):
+            with patch.dict("os.environ", {"ADMIN_USER_PASSWORD": ""}):
+                with self.assertRaises(CommandError):
+                    call_command("configure_demo_access", stdout=io.StringIO())
+            with patch.dict("os.environ", {"ADMIN_USER_PASSWORD": self.PUBLIC_PW}):
+                with self.assertRaises(CommandError):
+                    call_command("configure_demo_access", stdout=io.StringIO())
+            with patch.dict("os.environ", {"ADMIN_USER_PASSWORD": "short"}):
+                with self.assertRaises(CommandError):
+                    call_command("configure_demo_access", stdout=io.StringIO())
+            with patch.dict(
+                "os.environ",
+                {"ADMIN_USER_PASSWORD": self.ADMIN_PW, "NON_PUBLIC_HOSPITAL_PASSWORD": self.PUBLIC_PW},
+            ):
+                with self.assertRaises(CommandError):
+                    call_command("configure_demo_access", stdout=io.StringIO())
+
+    def test_configure_demo_access_rbac_isolation_and_admin_token_revocation(self):
+        user_model = get_user_model()
+        old_admin_token = Token.objects.get(user=user_model.objects.get(username="admin")).key
+        old_h03_token = Token.objects.get(user=user_model.objects.get(username="hospital_H03")).key
+        initial_user_count = user_model.objects.count()
+
+        env = {
+            "DEMO_USER_PASSWORD": self.PUBLIC_PW,
+            "ADMIN_USER_PASSWORD": self.ADMIN_PW,
+        }
+        with patch.dict("os.environ", env, clear=False):
+            call_command("configure_demo_access", stdout=io.StringIO())
+            admin_token_after_first = Token.objects.get_or_create(
+                user=user_model.objects.get(username="admin")
+            )[0].key
+            public_tokens_after_first = {
+                u: Token.objects.get(user=user_model.objects.get(username=u)).key
+                for u in ("dispatcher", "crew", "hospital_H01", "hospital_H02")
+            }
+            # Idempotent re-run must NOT revoke tokens when passwords have not changed
+            call_command("configure_demo_access", stdout=io.StringIO())
+            self.assertEqual(
+                Token.objects.get(user=user_model.objects.get(username="admin")).key,
+                admin_token_after_first,
+            )
+            for u, tok in public_tokens_after_first.items():
+                self.assertEqual(
+                    Token.objects.get(user=user_model.objects.get(username=u)).key,
+                    tok,
+                )
+
+        # No accounts deleted or added
+        self.assertEqual(user_model.objects.count(), initial_user_count)
+
+        c = APIClient()
+        # 1. All 4 public accounts log in and are strictly non-admin
+        tokens = {}
+        for uname in ("dispatcher", "crew", "hospital_H01", "hospital_H02"):
+            u = user_model.objects.get(username=uname)
+            self.assertFalse(u.is_staff)
+            self.assertFalse(u.is_superuser)
+            res = c.post(
+                "/api/auth/login/",
+                {"username": uname, "password": self.PUBLIC_PW},
+                format="json",
+            )
+            self.assertEqual(res.status_code, 200, f"Login failed for {uname}")
+            tokens[uname] = res.data["token"]
+
+        # 2. Role-specific permissions & cross-hospital isolation
+        disp = APIClient()
+        disp.credentials(HTTP_AUTHORIZATION=f"Token {tokens['dispatcher']}")
+        self.assertEqual(disp.get("/api/hospitals/").status_code, 200)
+
+        crew = APIClient()
+        crew.credentials(HTTP_AUTHORIZATION=f"Token {tokens['crew']}")
+        self.assertEqual(crew.get("/api/crew/active-case/").status_code, 200)
+        self.assertEqual(crew.get("/api/hospitals/").status_code, 403)
+
+        h01 = APIClient()
+        h01.credentials(HTTP_AUTHORIZATION=f"Token {tokens['hospital_H01']}")
+        self.assertEqual(h01.get("/api/hospitals/H01/").status_code, 200)
+        self.assertEqual(h01.get("/api/hospitals/H02/").status_code, 403)
+
+        h02 = APIClient()
+        h02.credentials(HTTP_AUTHORIZATION=f"Token {tokens['hospital_H02']}")
+        self.assertEqual(h02.get("/api/hospitals/H02/").status_code, 200)
+        self.assertEqual(h02.get("/api/hospitals/H01/").status_code, 403)
+
+        # 3. Admin rejects public password, accepts private password, old token revoked
+        self.assertEqual(
+            c.post("/api/auth/login/", {"username": "admin", "password": self.PUBLIC_PW}, format="json").status_code,
+            401,
+        )
+        old_admin_client = APIClient()
+        old_admin_client.credentials(HTTP_AUTHORIZATION=f"Token {old_admin_token}")
+        self.assertEqual(old_admin_client.get("/api/auth/me/").status_code, 401)
+        admin_ok = c.post(
+            "/api/auth/login/",
+            {"username": "admin", "password": self.ADMIN_PW},
+            format="json",
+        )
+        self.assertEqual(admin_ok.status_code, 200)
+
+        # 4. H03..H12 all reject public password and old token is revoked
+        for i in range(3, 13):
+            uname = f"hospital_H{i:02d}"
+            self.assertEqual(
+                c.post("/api/auth/login/", {"username": uname, "password": self.PUBLIC_PW}, format="json").status_code,
+                401,
+                f"{uname} must reject public demo password",
+            )
+        old_h03_client = APIClient()
+        old_h03_client.credentials(HTTP_AUTHORIZATION=f"Token {old_h03_token}")
+        self.assertEqual(old_h03_client.get("/api/auth/me/").status_code, 401)

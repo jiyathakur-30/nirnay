@@ -28,6 +28,8 @@ services:
         generateValue: true
       - key: DEMO_USER_PASSWORD
         sync: false
+      - key: ADMIN_USER_PASSWORD
+        sync: false
       - key: OSRM_DATA_URL
         sync: false
       - key: OSRM_DATA_SHA256

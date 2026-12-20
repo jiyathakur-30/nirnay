@@ -23,6 +23,22 @@ if [[ "${DJANGO_DEBUG:-false}" != "true" ]]; then
     echo "ERROR: DATABASE_URL (or POSTGRES_PASSWORD) must be set." >&2
     exit 1
   fi
+  if [[ -z "${DEMO_USER_PASSWORD:-}" ]]; then
+    echo "ERROR: DEMO_USER_PASSWORD must be set when DJANGO_DEBUG is not true." >&2
+    exit 1
+  fi
+  if [[ -z "${ADMIN_USER_PASSWORD:-}" ]]; then
+    echo "ERROR: ADMIN_USER_PASSWORD must be set when DJANGO_DEBUG is not true." >&2
+    exit 1
+  fi
+  if [[ "${#ADMIN_USER_PASSWORD}" -lt 12 ]]; then
+    echo "ERROR: ADMIN_USER_PASSWORD must be at least 12 characters." >&2
+    exit 1
+  fi
+  if [[ "${ADMIN_USER_PASSWORD}" == "${DEMO_USER_PASSWORD}" ]]; then
+    echo "ERROR: ADMIN_USER_PASSWORD must be different from DEMO_USER_PASSWORD." >&2
+    exit 1
+  fi
 fi
 
 # Enforce private loopback routing inside the single container.
@@ -54,6 +70,11 @@ python /app/backend/manage.py migrate --noinput
 if [[ "${AUTO_SEED_DEMO:-true}" == "true" ]]; then
   echo "==> Running idempotent seed_demo"
   python /app/backend/manage.py seed_demo
+fi
+
+if [[ "${DJANGO_DEBUG:-false}" != "true" ]]; then
+  echo "==> Configuring public judge demo access and rotating admin/H03-H12 lockdown"
+  python /app/backend/manage.py configure_demo_access
 fi
 
 echo "==> Waiting for OSRM readiness..."

@@ -1,5 +1,13 @@
 import React, { useState } from "react";
 
+const PUBLIC_DEMO_PASSWORD = "NirnayDemo!2026";
+const PUBLIC_DEMO_ACCOUNTS = [
+  { username: "dispatcher", role: "Dispatcher" },
+  { username: "crew", role: "Crew (AMB-01)" },
+  { username: "hospital_H01", role: "Hospital H01 (KEM)" },
+  { username: "hospital_H02", role: "Hospital H02 (Sion)" },
+];
+
 export default function LoginScreen({ onLogin, error, loading, sessionNotice }) {
   const [username, setUsername] = useState("dispatcher");
   const [password, setPassword] = useState("");
@@ -8,6 +16,11 @@ export default function LoginScreen({ onLogin, error, loading, sessionNotice }) 
     e.preventDefault();
     if (!username.trim() || !password) return;
     onLogin(username.trim(), password);
+  };
+
+  const fillDemo = (demoUsername) => {
+    setUsername(demoUsername);
+    setPassword(PUBLIC_DEMO_PASSWORD);
   };
 
   return (
@@ -51,6 +64,34 @@ export default function LoginScreen({ onLogin, error, loading, sessionNotice }) 
             {loading ? "Signing in..." : "Sign In"}
           </button>
         </form>
+
+        <div className="demo-access-box" aria-label="Public Demo Access">
+          <div className="demo-access-header">
+            <span>Demo Access</span>
+            <span className="demo-access-tag">PUBLIC</span>
+          </div>
+          <div className="demo-password-row">
+            <span>Shared password:</span>
+            <code>{PUBLIC_DEMO_PASSWORD}</code>
+          </div>
+          <div className="demo-account-list">
+            {PUBLIC_DEMO_ACCOUNTS.map((acct) => (
+              <button
+                key={acct.username}
+                type="button"
+                className="demo-account-btn"
+                onClick={() => fillDemo(acct.username)}
+                disabled={loading}
+              >
+                <code>{acct.username}</code>
+                <span>{acct.role}</span>
+              </button>
+            ))}
+          </div>
+          <p className="demo-access-note">
+            Non-admin demo roles only. Admin access is private.
+          </p>
+        </div>
 
         <div className="login-footer-note">
           <strong>SIMULATED DATA:</strong> Hospital readiness, capabilities, and

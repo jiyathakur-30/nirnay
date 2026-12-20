@@ -182,16 +182,24 @@ NIRNAY binds PostgreSQL to `127.0.0.1:5434` and OSRM to `127.0.0.1:5000` to avoi
 
 ---
 
-## Demo Accounts (Local-Only)
+## Demo Access (Public Judge Login)
 
-| Username | Role | Scope |
+All four public demo accounts are **non-admin** (`is_staff=False`, `is_superuser=False`) with role-scoped access to **`SIMULATED`** data only.
+
+- **Shared public demo password:** `NirnayDemo!2026` *(dedicated public demo credential — not a secret)*
+
+| Username | Role | Dashboard & Scope |
 |---|---|---|
-| `dispatcher` | `DISPATCHER` | All cases, ranking, Plan A confirm, fallback decision, simulated ambulance advance, alerts |
-| `hospital_H01` .. `hospital_H12` | `HOSPITAL` | **Own hospital only** — pre-alert inbox (`Accept` / `Decline – Capacity` / `Decline – Capability`) & readiness self-update |
-| `crew` | `CREW` | Assigned `AMB-01` — structured `HEAVY_BLEEDING` & clinical diversion events |
-| `admin` | `ADMIN` | All demo records, audit timeline, Django admin |
+| `dispatcher` | `DISPATCHER` | All cases, ranking, Plan A confirm, Plan B approval, simulated ambulance movement, alerts |
+| `crew` | `CREW` | Assigned `AMB-01` — manual heavy-bleeding & clinical diversion events |
+| `hospital_H01` | `HOSPITAL` | **KEM Hospital (`H01`) only** — own pre-alert inbox & readiness self-update |
+| `hospital_H02` | `HOSPITAL` | **Sion Hospital (`H02`) only** — own pre-alert inbox & readiness self-update |
 
-Local demo password = the `DEMO_USER_PASSWORD` value in your `.env` (copied from `.env.example`). Copy `.env.example` to `.env`: `seed_demo` creates all 15 accounts using `DEMO_USER_PASSWORD`. With `DJANGO_DEBUG=true` and no `DEMO_USER_PASSWORD` set, the local-only fallback (`nirnay-local-demo-only`) is used. Never hardcode credentials in frontend source.
+*Security note:* `admin` uses a separate private password (`ADMIN_USER_PASSWORD`, never published). Hospital accounts `hospital_H03`–`hospital_H12` are excluded from public login and cannot authenticate with the public demo password.
+
+### Local Setup Note
+
+Local demo password = the `DEMO_USER_PASSWORD` value in your `.env` (copied from `.env.example`). Copy `.env.example` to `.env`: `seed_demo` creates all 15 accounts using `DEMO_USER_PASSWORD`. With `DJANGO_DEBUG=true` and no `DEMO_USER_PASSWORD` set, the local-only fallback (`nirnay-local-demo-only`) is used. To enforce the public judge lockdown on a deployed database, set both `DEMO_USER_PASSWORD` and a private `ADMIN_USER_PASSWORD` and run `python backend/manage.py configure_demo_access` (automatically executed by `docker/entrypoint.sh` when `ADMIN_USER_PASSWORD` is set).
 
 ---
 

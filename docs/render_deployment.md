@@ -35,7 +35,8 @@
 | `DATABASE_URL` | Linked from `nirnay-db` (`connectionString`) | Yes | PostgreSQL connection (parsed in `settings.py`; keeps `POSTGRES_*` working locally) |
 | `DJANGO_DEBUG` | `"false"` | Yes | Disables debug mode and disables the local demo-password fallback |
 | `DJANGO_SECRET_KEY` | Auto-generated (`generateValue: true`) | Yes | Cryptographic signing key |
-| `DEMO_USER_PASSWORD` | Set manually in Render Dashboard (`sync: false`) | Yes | Password used by `seed_demo` for the 15 demo accounts (never commit it) |
+| `DEMO_USER_PASSWORD` | Set manually in Render Dashboard (`sync: false`) | Yes | Shared public demo password for `dispatcher`, `crew`, `hospital_H01`, `hospital_H02` only |
+| `ADMIN_USER_PASSWORD` | Set manually in Render Dashboard (`sync: false`) | Yes | Private password (≥ 12 chars, ≠ `DEMO_USER_PASSWORD`) for `admin`; startup fails fast if missing/invalid |
 | `OSRM_DATA_URL` | Public GitHub Release asset URL (`sync: false`) | Yes | Build arg downloaded during Docker Stage 2 |
 | `OSRM_DATA_SHA256` | Exact 64-char SHA-256 hex digest (`sync: false`) | Yes | Verified with `sha256sum -c` before extracting; build fails on mismatch |
 | `OSRM_BASE_URL` | `http://127.0.0.1:5000` | Yes | Private loopback routing endpoint |
