@@ -691,6 +691,22 @@ select {
   background: #88b3cd;
 }
 
+/* ---- Phase 6: Simulated Ambulance Marker ---- */
+.amb-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 20px;
+  border-radius: 10px;
+  background: #eceef2;
+  color: #0e1013;
+  border: 2px solid var(--gold);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+}
+
 /* ---- Ranking Cards ---- */
 .plan-grid {
   display: grid;

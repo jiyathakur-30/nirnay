@@ -73,6 +73,28 @@ class IsHospitalUser(BasePermission):
         )
 
 
+class IsCrewUser(BasePermission):
+    """Restrict access strictly to Crew / Attendant role."""
+
+    message = "Crew role required."
+
+    def has_permission(self, request, view) -> bool:
+        profile = get_user_profile(request.user)
+        return profile is not None and profile.role == UserProfile.Role.CREW
+
+
+class IsDispatcherAdminOrCrew(BasePermission):
+    """Allow Dispatcher, Admin, or Crew roles."""
+
+    message = "Dispatcher, Admin, or Crew role required."
+
+    def has_permission(self, request, view) -> bool:
+        if _is_dispatcher_or_admin(request.user):
+            return True
+        profile = get_user_profile(request.user)
+        return profile is not None and profile.role == UserProfile.Role.CREW
+
+
 class CanAccessHospital(BasePermission):
     """Dispatchers/Admins can view all hospitals; Hospital users only their own hospital."""
 

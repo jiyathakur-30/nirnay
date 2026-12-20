@@ -4,6 +4,7 @@ from dispatch.models import (
     Ambulance,
     AuditEvent,
     ConfigVersion,
+    CrewEvent,
     DispatchCandidate,
     DispatchDecision,
     EmergencyCase,
@@ -41,3 +42,4 @@ admin.site.register(DispatchCandidate)
 admin.site.register(PreAlert)
 admin.site.register(DispatchDecision)
 admin.site.register(FallbackProposal)
+admin.site.register(CrewEvent)

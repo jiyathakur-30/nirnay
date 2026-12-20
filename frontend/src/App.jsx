@@ -1,12 +1,15 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  advanceCaseAmbulance,
   clearSession,
   confirmPlanA,
   createCase,
   decideFallback,
   fetchAmbulances,
   fetchCase,
+  fetchCaseAmbulance,
   fetchCaseAudit,
+  fetchCaseCrewEvents,
   fetchCaseFallbacks,
   fetchCasePreAlerts,
   fetchConfigVersion,
@@ -19,8 +22,10 @@ import {
   logout,
   rankCase,
   saveSession,
+  sendMaterialUpdate,
 } from "./api.js";
 import CaseIntakeForm from "./components/CaseIntakeForm.jsx";
+import CrewView from "./components/CrewView.jsx";
 import HospitalInbox from "./components/HospitalInbox.jsx";
 import LoginScreen from "./components/LoginScreen.jsx";
 import MumbaiMap from "./components/MumbaiMap.jsx";
@@ -52,6 +57,13 @@ export default function App() {
   const [fallbacks, setFallbacks] = useState([]);
   const [fallbackLoading, setFallbackLoading] = useState(false);
   const [fallbackError, setFallbackError] = useState("");
+  const [ambulance, setAmbulance] = useState(null);
+  const [advancingAmbulance, setAdvancingAmbulance] = useState(false);
+  const [autoMove, setAutoMove] = useState(false);
+  const [crewEvents, setCrewEvents] = useState([]);
+  const [updateLoading, setUpdateLoading] = useState(false);
+  const [updateMessage, setUpdateMessage] = useState("");
+  const [updateError, setUpdateError] = useState("");
   const [confirmLoading, setConfirmLoading] = useState(false);
   const [confirmError, setConfirmError] = useState("");
   const [auditEvents, setAuditEvents] = useState([]);
@@ -73,6 +85,11 @@ export default function App() {
     setPreAlerts([]);
     setFallbacks([]);
     setFallbackError("");
+    setAmbulance(null);
+    setAutoMove(false);
+    setCrewEvents([]);
+    setUpdateMessage("");
+    setUpdateError("");
     setConfirmError("");
     setAuditEvents([]);
     setSelectedHospitalCode(null);
@@ -141,17 +158,22 @@ export default function App() {
 
     const pollOnce = async () => {
       try {
-        const [caseData, auditData, alertsData, fallbacksData] = await Promise.all([
-          fetchCase(caseId, handleUnauthorized),
-          fetchCaseAudit(caseId, handleUnauthorized),
-          fetchCasePreAlerts(caseId, handleUnauthorized),
-          fetchCaseFallbacks(caseId, handleUnauthorized),
-        ]);
+        const [caseData, auditData, alertsData, fallbacksData, crewData, ambData] =
+          await Promise.all([
+            fetchCase(caseId, handleUnauthorized),
+            fetchCaseAudit(caseId, handleUnauthorized),
+            fetchCasePreAlerts(caseId, handleUnauthorized),
+            fetchCaseFallbacks(caseId, handleUnauthorized),
+            fetchCaseCrewEvents(caseId, handleUnauthorized),
+            fetchCaseAmbulance(caseId, handleUnauthorized),
+          ]);
         if (cancelled) return;
         setActiveCase(caseData);
         setAuditEvents(auditData.events || []);
         setPreAlerts(alertsData || []);
         setFallbacks(fallbacksData || []);
+        setCrewEvents(crewData || []);
+        setAmbulance(ambData?.ambulance || null);
         setLastPollAt(new Date());
 
         try {
@@ -255,6 +277,11 @@ export default function App() {
       setPreAlerts([]);
       setFallbacks([]);
       setFallbackError("");
+      setAmbulance(null);
+      setAutoMove(false);
+      setCrewEvents([]);
+      setUpdateMessage("");
+      setUpdateError("");
       setConfirmError("");
       setSelectedHospitalCode(null);
       await executeRanking(created.case_id);
@@ -279,12 +306,14 @@ export default function App() {
         handleUnauthorized
       );
       setPreAlerts([created]);
-      const [caseData, auditData] = await Promise.all([
+      const [caseData, auditData, ambData] = await Promise.all([
         fetchCase(activeCase.case_id, handleUnauthorized),
         fetchCaseAudit(activeCase.case_id, handleUnauthorized),
+        fetchCaseAmbulance(activeCase.case_id, handleUnauthorized),
       ]);
       setActiveCase(caseData);
       setAuditEvents(auditData.events || []);
+      setAmbulance(ambData?.ambulance || null);
       setLastPollAt(new Date());
     } catch (err) {
       if (err.status !== 401) {
@@ -309,16 +338,18 @@ export default function App() {
         makeIdempotencyKey(`fb-${proposalId}-${decision.toLowerCase()}`),
         handleUnauthorized
       );
-      const [caseData, auditData, alertsData, fallbacksData] = await Promise.all([
+      const [caseData, auditData, alertsData, fallbacksData, ambData] = await Promise.all([
         fetchCase(activeCase.case_id, handleUnauthorized),
         fetchCaseAudit(activeCase.case_id, handleUnauthorized),
         fetchCasePreAlerts(activeCase.case_id, handleUnauthorized),
         fetchCaseFallbacks(activeCase.case_id, handleUnauthorized),
+        fetchCaseAmbulance(activeCase.case_id, handleUnauthorized),
       ]);
       setActiveCase(caseData);
       setAuditEvents(auditData.events || []);
       setPreAlerts(alertsData || []);
       setFallbacks(fallbacksData || []);
+      setAmbulance(ambData?.ambulance || null);
       const latestRank = await fetchRankedHospitals(
         activeCase.case_id,
         handleUnauthorized
@@ -339,12 +370,72 @@ export default function App() {
     }
   };
 
+  const handleAdvanceAmbulance = useCallback(async () => {
+    if (!activeCase?.case_id) return;
+    setAdvancingAmbulance(true);
+    try {
+      const res = await advanceCaseAmbulance(activeCase.case_id, 0.25, handleUnauthorized);
+      setAmbulance(res?.ambulance || null);
+      if (res?.ambulance?.status === "ARRIVED_SIMULATED") {
+        setAutoMove(false);
+      }
+      const auditData = await fetchCaseAudit(activeCase.case_id, handleUnauthorized);
+      setAuditEvents(auditData.events || []);
+    } catch {
+      setAutoMove(false);
+    } finally {
+      setAdvancingAmbulance(false);
+    }
+  }, [activeCase?.case_id, handleUnauthorized]);
+
+  useEffect(() => {
+    if (!autoMove || !activeCase?.case_id || ambulance?.status === "ARRIVED_SIMULATED") {
+      return undefined;
+    }
+    const id = setInterval(() => {
+      handleAdvanceAmbulance();
+    }, 2500);
+    return () => clearInterval(id);
+  }, [autoMove, activeCase?.case_id, ambulance?.status, handleAdvanceAmbulance]);
+
+  const handleSendMaterialUpdate = async () => {
+    if (!activeCase?.case_id) return;
+    setUpdateLoading(true);
+    setUpdateMessage("");
+    setUpdateError("");
+    try {
+      await sendMaterialUpdate(
+        activeCase.case_id,
+        makeIdempotencyKey(`mat-${activeCase.case_id}`),
+        handleUnauthorized
+      );
+      setUpdateMessage("Material update sent to current hospital.");
+      const [alertsData, auditData] = await Promise.all([
+        fetchCasePreAlerts(activeCase.case_id, handleUnauthorized),
+        fetchCaseAudit(activeCase.case_id, handleUnauthorized),
+      ]);
+      setPreAlerts(alertsData || []);
+      setAuditEvents(auditData.events || []);
+    } catch (err) {
+      if (err.status !== 401) {
+        setUpdateError(err.message);
+      }
+    } finally {
+      setUpdateLoading(false);
+    }
+  };
+
   const handleResetCase = () => {
     setActiveCase(null);
     setRanking(null);
     setPreAlerts([]);
     setFallbacks([]);
     setFallbackError("");
+    setAmbulance(null);
+    setAutoMove(false);
+    setCrewEvents([]);
+    setUpdateMessage("");
+    setUpdateError("");
     setConfirmError("");
     setAuditEvents([]);
     setSelectedHospitalCode(null);
@@ -380,6 +471,16 @@ export default function App() {
   if (user.role === "HOSPITAL") {
     return (
       <HospitalInbox
+        user={user}
+        onLogout={handleLogout}
+        onUnauthorized={handleUnauthorized}
+      />
+    );
+  }
+
+  if (user.role === "CREW") {
+    return (
+      <CrewView
         user={user}
         onLogout={handleLogout}
         onUnauthorized={handleUnauthorized}
@@ -458,6 +559,7 @@ export default function App() {
           ranking={ranking}
           selectedHospitalCode={selectedHospitalCode}
           onSelectHospital={setSelectedHospitalCode}
+          ambulance={ambulance}
         />
         <RankingPanel
           activeCase={activeCase}
@@ -478,6 +580,16 @@ export default function App() {
           onConfirmPlanA={handleConfirmPlanA}
           confirmLoading={confirmLoading}
           confirmError={confirmError}
+          ambulance={ambulance}
+          onAdvanceAmbulance={handleAdvanceAmbulance}
+          advancingAmbulance={advancingAmbulance}
+          autoMove={autoMove}
+          onToggleAutoMove={() => setAutoMove((v) => !v)}
+          crewEvents={crewEvents}
+          onSendMaterialUpdate={handleSendMaterialUpdate}
+          updateLoading={updateLoading}
+          updateMessage={updateMessage}
+          updateError={updateError}
         />
       </main>
     </div>

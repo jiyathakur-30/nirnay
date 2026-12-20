@@ -85,6 +85,13 @@ class UserProfile(models.Model):
         blank=True,
         related_name="staff_profiles",
     )
+    ambulance = models.ForeignKey(
+        "Ambulance",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="crew_profiles",
+    )
 
     def clean(self) -> None:
         if self.role == self.Role.HOSPITAL and self.hospital_id is None:
@@ -170,6 +177,16 @@ class Ambulance(models.Model):
     current_lat = models.FloatField()
     current_lon = models.FloatField()
     status = models.CharField(max_length=32, default="IDLE")
+    route_geometry = models.JSONField(default=list, blank=True)
+    route_progress_index = models.PositiveIntegerField(default=0)
+    route_progress_pct = models.FloatField(default=0.0)
+    route_destination = models.ForeignKey(
+        Hospital,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="inbound_ambulances",
+    )
     simulated = models.BooleanField(default=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -223,6 +240,7 @@ class EmergencyCase(models.Model):
     )
     excluded_hospital_ids = models.JSONField(default=list, blank=True)
     hospital_exclusion_reasons = models.JSONField(default=dict, blank=True)
+    clinical_diversion_note = models.CharField(max_length=240, blank=True)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
@@ -387,6 +405,7 @@ class PreAlert(models.Model):
     )
     responded_at = models.DateTimeField(null=True, blank=True)
     unverified_acknowledged = models.BooleanField(default=False)
+    is_material_update = models.BooleanField(default=False)
     is_superseded = models.BooleanField(default=False)
     superseded_at = models.DateTimeField(null=True, blank=True)
     superseded_by = models.ForeignKey(
@@ -461,6 +480,15 @@ class FallbackProposal(models.Model):
     trigger_pre_alert = models.OneToOneField(
         PreAlert,
         on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="fallback_proposal",
+    )
+    trigger_crew_event = models.OneToOneField(
+        "CrewEvent",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
         related_name="fallback_proposal",
     )
     trigger_state = models.CharField(max_length=32)
@@ -523,6 +551,80 @@ class FallbackProposal(models.Model):
     def __str__(self) -> str:
         target = self.proposed_hospital.code if self.proposed_hospital_id else "NONE"
         return f"Fallback#{self.pk} {self.case.case_id}: {self.previous_hospital.code} -> {target} ({self.status})"
+
+
+class CrewEvent(models.Model):
+    """Structured crew/attendant event (heavy bleeding or clinical diversion)."""
+
+    class EventType(models.TextChoices):
+        HEAVY_BLEEDING = "HEAVY_BLEEDING", "Heavy Bleeding"
+        CLINICAL_DIVERSION = "CLINICAL_DIVERSION", "Clinical Diversion"
+
+    class BleedingControl(models.TextChoices):
+        CONTROLLED = "Controlled", "Controlled"
+        NOT_CONTROLLED = "Not Controlled", "Not Controlled"
+        UNKNOWN = "Unknown", "Unknown"
+
+    class Tourniquet(models.TextChoices):
+        YES = "Yes", "Yes"
+        NO = "No", "No"
+        UNKNOWN = "Unknown", "Unknown"
+
+    case = models.ForeignKey(
+        EmergencyCase,
+        on_delete=models.CASCADE,
+        related_name="crew_events",
+    )
+    ambulance = models.ForeignKey(
+        Ambulance,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="crew_events",
+    )
+    submitted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="crew_events",
+    )
+    event_type = models.CharField(max_length=32, choices=EventType.choices)
+    vitals = models.JSONField(default=dict, blank=True)
+    bleeding_control = models.CharField(
+        max_length=24,
+        choices=BleedingControl.choices,
+        default=BleedingControl.UNKNOWN,
+    )
+    tourniquet = models.CharField(
+        max_length=16,
+        choices=Tourniquet.choices,
+        default=Tourniquet.UNKNOWN,
+    )
+    crew_suggestion = models.CharField(max_length=240, blank=True)
+    is_material = models.BooleanField(default=True)
+    previous_snapshot = models.ForeignKey(
+        RankingSnapshot,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="before_crew_events",
+    )
+    reranked_snapshot = models.ForeignKey(
+        RankingSnapshot,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="after_crew_events",
+    )
+    change_summary = models.JSONField(default=dict, blank=True)
+    idempotency_key = models.CharField(max_length=128, unique=True, null=True, blank=True)
+    simulated = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self) -> str:
+        return f"CrewEvent#{self.pk} {self.case.case_id} ({self.event_type})"
 
 
 class AuditEvent(models.Model):

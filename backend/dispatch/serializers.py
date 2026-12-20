@@ -8,6 +8,7 @@ from dispatch.models import (
     Ambulance,
     AuditEvent,
     ConfigVersion,
+    CrewEvent,
     DispatchCandidate,
     EmergencyCase,
     FallbackProposal,
@@ -85,6 +86,7 @@ class CaseDetailSerializer(serializers.ModelSerializer):
             "selected_hospital_code",
             "excluded_hospital_ids",
             "hospital_exclusion_reasons",
+            "clinical_diversion_note",
             "simulated",
             "created_at",
             "updated_at",
@@ -312,6 +314,7 @@ class PreAlertSerializer(serializers.ModelSerializer):
             "responded_by_username",
             "responded_at",
             "unverified_acknowledged",
+            "is_material_update",
             "is_superseded",
             "superseded_at",
             "superseded_by_id",
@@ -350,6 +353,7 @@ class FallbackProposalSerializer(serializers.ModelSerializer):
             "id",
             "case_id",
             "trigger_pre_alert_id",
+            "trigger_crew_event_id",
             "trigger_state",
             "previous_hospital_code",
             "previous_hospital_short_name",
@@ -367,5 +371,68 @@ class FallbackProposalSerializer(serializers.ModelSerializer):
             "decided_by_username",
             "decided_at",
             "resulting_pre_alert_id",
+            "created_at",
+        ]
+
+
+class AmbulanceStateSerializer(serializers.ModelSerializer):
+    route_destination_code = serializers.CharField(
+        source="route_destination.code", read_only=True, default=None
+    )
+    route_destination_short_name = serializers.CharField(
+        source="route_destination.short_name", read_only=True, default=None
+    )
+
+    class Meta:
+        model = Ambulance
+        fields = [
+            "call_sign",
+            "current_lat",
+            "current_lon",
+            "status",
+            "route_destination_code",
+            "route_destination_short_name",
+            "route_geometry",
+            "route_progress_index",
+            "route_progress_pct",
+            "simulated",
+            "updated_at",
+        ]
+
+
+class CrewEventCreateSerializer(serializers.Serializer):
+    event_type = serializers.CharField(max_length=32)
+    vitals = serializers.DictField(required=False, default=dict)
+    bleeding_control = serializers.CharField(max_length=24, required=False, default="Unknown")
+    tourniquet = serializers.CharField(max_length=16, required=False, default="Unknown")
+    crew_suggestion = serializers.CharField(max_length=240, required=False, allow_blank=True, default="")
+
+
+class CrewEventSerializer(serializers.ModelSerializer):
+    case_id = serializers.CharField(source="case.case_id", read_only=True)
+    ambulance_call_sign = serializers.CharField(
+        source="ambulance.call_sign", read_only=True, default=None
+    )
+    submitted_by_username = serializers.CharField(
+        source="submitted_by.username", read_only=True
+    )
+
+    class Meta:
+        model = CrewEvent
+        fields = [
+            "id",
+            "case_id",
+            "ambulance_call_sign",
+            "submitted_by_username",
+            "event_type",
+            "vitals",
+            "bleeding_control",
+            "tourniquet",
+            "crew_suggestion",
+            "is_material",
+            "previous_snapshot_id",
+            "reranked_snapshot_id",
+            "change_summary",
+            "simulated",
             "created_at",
         ]

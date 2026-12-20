@@ -18,6 +18,7 @@ from dispatch.models import (
     Ambulance,
     AuditEvent,
     ConfigVersion,
+    CrewEvent,
     DispatchDecision,
     EmergencyCase,
     FallbackProposal,
@@ -775,3 +776,210 @@ class Phase5FallbackWorkflowTests(TestCase):
         self.assertEqual(len(h02.get("/api/hospital/inbox/").data["pre_alerts"]), 0)
         self.assertEqual(EmergencyCase.objects.get(case_id="CASE-P5-TIMEOUT").selected_hospital.code, "H01")
         self.assertEqual(Ambulance.objects.get(call_sign="AMB-01").status, "EN_ROUTE")
+
+
+class Phase6HeavyBleedingAndMovementTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        with patch.dict("os.environ", {"DEMO_USER_PASSWORD": "test-only-demo-password"}):
+            call_command("seed_demo", stdout=io.StringIO())
+        user_model = get_user_model()
+        cls.dispatcher = user_model.objects.get(username="dispatcher")
+        cls.crew = user_model.objects.get(username="crew")
+        cls.h01_user = user_model.objects.get(username="hospital_H01")
+        cls.disp_token = Token.objects.get(user=cls.dispatcher).key
+        cls.crew_token = Token.objects.get(user=cls.crew).key
+        cls.h01_token = Token.objects.get(user=cls.h01_user).key
+
+    def _client(self, token: str | None = None) -> APIClient:
+        c = APIClient()
+        if token:
+            c.credentials(HTTP_AUTHORIZATION=f"Token {token}")
+        return c
+
+    def _setup_case_and_confirm(self, case_id: str, route_fn=_fake_routes_for_hospitals):
+        disp = self._client(self.disp_token)
+        disp.post(
+            "/api/cases/",
+            {
+                "case_id": case_id,
+                "pickup_lat": 19.0176,
+                "pickup_lon": 72.8428,
+                "condition": "trauma",
+                "age_band": "18-39",
+                "severity": "high",
+                "structured_vitals": {"hr": 110},
+                "ambulance_call_sign": "AMB-01",
+            },
+            format="json",
+        )
+        with patch(
+            "dispatch.osrm.OSRMClient.fetch_routes_for_hospitals",
+            side_effect=route_fn,
+        ):
+            r_rank = disp.post(f"/api/cases/{case_id}/rank/", {}, format="json")
+        self.assertEqual(r_rank.status_code, 201)
+        pa = disp.post(f"/api/cases/{case_id}/confirm-plan-a/", {}, format="json").data
+        return disp, r_rank.data, pa
+
+    @patch(
+        "dispatch.osrm.OSRMClient.fetch_routes_for_hospitals",
+        side_effect=lambda origin_lat, origin_lon, hospitals: _fake_routes_for_hospitals(
+            origin_lat, origin_lon, hospitals
+        ),
+    )
+    def test_heavy_bleeding_unknown_vitals_idempotency_and_ineligible_prompt(self, _mock_osrm):
+        disp, rank_data, pa = self._setup_case_and_confirm("CASE-P6-BLEED")
+        plan_a_code = rank_data["plan_a"]["hospital_code"]
+        self.assertEqual(plan_a_code, "H01")
+
+        # Temporarily remove static ICU from H01 (simulates non-ICU hospital) to test ineligible escalation
+        HospitalCapability.objects.filter(hospital__code="H01", capability_code="icu").update(is_available=False)
+
+        crew = self._client(self.crew_token)
+        # Non-crew forbidden (403)
+        self.assertEqual(
+            disp.post("/api/cases/CASE-P6-BLEED/crew-events/", {"event_type": "HEAVY_BLEEDING"}, format="json").status_code,
+            403,
+        )
+
+        # Submit with missing vitals -> must remain "Unknown"
+        r1 = crew.post(
+            "/api/cases/CASE-P6-BLEED/crew-events/",
+            {
+                "event_type": "HEAVY_BLEEDING",
+                "vitals": {"hr": 136},  # systolic_bp, spo2, avpu omitted
+                "bleeding_control": "Not Controlled",
+                "tourniquet": "Yes",
+                "crew_suggestion": "Request ICU trauma bay",
+            },
+            format="json",
+            HTTP_IDEMPOTENCY_KEY="idem-hb-1",
+        )
+        # Duplicate idempotent submission creates only ONE event
+        r2 = crew.post(
+            "/api/cases/CASE-P6-BLEED/crew-events/",
+            {"event_type": "HEAVY_BLEEDING", "vitals": {"hr": 136}},
+            format="json",
+            HTTP_IDEMPOTENCY_KEY="idem-hb-1",
+        )
+        self.assertEqual(r1.status_code, 201)
+        self.assertEqual(r2.status_code, 200)
+        self.assertTrue(r2.data["idempotent_replay"])
+        self.assertEqual(CrewEvent.objects.filter(case__case_id="CASE-P6-BLEED").count(), 1)
+
+        # Missing vitals explicitly stored as "Unknown"
+        self.assertEqual(r1.data["vitals"]["hr"], 136)
+        self.assertEqual(r1.data["vitals"]["systolic_bp"], "Unknown")
+        self.assertEqual(r1.data["vitals"]["spo2"], "Unknown")
+        self.assertEqual(r1.data["vitals"]["avpu"], "Unknown")
+        self.assertEqual(r1.data["bleeding_control"], "Not Controlled")
+        self.assertEqual(r1.data["tourniquet"], "Yes")
+
+        # Event triggered re-ranking and added ICU capability requirement
+        self.assertEqual(r1.data["change_summary"]["added_capabilities"], ["icu"])
+        self.assertEqual(r1.data["change_summary"]["switch_action"], "PROMPT_IMMEDIATE_SWITCH")
+
+        # Destination NOT switched automatically; proposed hospital NOT contacted yet
+        self.assertEqual(EmergencyCase.objects.get(case_id="CASE-P6-BLEED").selected_hospital.code, "H01")
+        self.assertEqual(PreAlert.objects.filter(case__case_id="CASE-P6-BLEED").count(), 1)
+
+        # Phase 5 FallbackProposal created for dispatcher approval
+        props = disp.get("/api/cases/CASE-P6-BLEED/fallback/").data
+        self.assertEqual(len(props), 1)
+        self.assertEqual(props[0]["trigger_state"], "HEAVY_BLEEDING_INELIGIBLE")
+        self.assertEqual(props[0]["status"], "PENDING")
+
+        # Clinical diversion record-only never blocks crew judgement
+        div = crew.post(
+            "/api/cases/CASE-P6-BLEED/crew-events/",
+            {"event_type": "CLINICAL_DIVERSION", "crew_suggestion": "Proceeding on clinical judgement"},
+            format="json",
+        )
+        self.assertEqual(div.status_code, 201)
+        self.assertEqual(
+            EmergencyCase.objects.get(case_id="CASE-P6-BLEED").clinical_diversion_note,
+            "Proceeding on clinical judgement",
+        )
+
+    def test_heavy_bleeding_respects_3_min_switch_margin_when_plan_a_stays_eligible(self):
+        def _close_routes(origin_lat, origin_lon, hospitals):
+            # H01 has 10.0 min; H02 has 8.0 min -> improvement only 2.0 min (< 3.0 min margin)
+            # Wait: give H01 10.0 min and H06 10.5 min initially; then after event H06 is 7.5 min (3.0+ min better)
+            return {
+                h.code: OSRMRoute(
+                    eta_minutes=10.0 if h.code == "H01" else 14.0,
+                    distance_meters=5000.0,
+                    geometry=((72.83, 19.01), (h.lon, h.lat)),
+                )
+                for h in hospitals
+            }
+
+        disp, _, _ = self._setup_case_and_confirm("CASE-P6-MARGIN", route_fn=_close_routes)
+        crew = self._client(self.crew_token)
+
+        # Move simulated ambulance to a point where H06 is only 1.0 min better than H01 (< 3 min margin)
+        def _small_gain_routes(origin_lat, origin_lon, hospitals):
+            return {
+                h.code: OSRMRoute(
+                    eta_minutes=10.0 if h.code == "H01" else (9.0 if h.code == "H06" else 18.0),
+                    distance_meters=4000.0,
+                    geometry=((72.83, 19.01), (h.lon, h.lat)),
+                )
+                for h in hospitals
+            }
+
+        with patch("dispatch.osrm.OSRMClient.fetch_routes_for_hospitals", side_effect=_small_gain_routes):
+            ev_hold = crew.post(
+                "/api/cases/CASE-P6-MARGIN/crew-events/",
+                {"event_type": "HEAVY_BLEEDING", "vitals": {"spo2": 91}},
+                format="json",
+            )
+        self.assertEqual(ev_hold.status_code, 201)
+        self.assertEqual(ev_hold.data["change_summary"]["switch_action"], "KEEP_CURRENT")
+        self.assertEqual(FallbackProposal.objects.filter(case__case_id="CASE-P6-MARGIN").count(), 0)
+
+    def test_simulated_ambulance_movement_and_rate_limited_material_updates(self):
+        disp, _, _ = self._setup_case_and_confirm("CASE-P6-MOVE")
+
+        # Advance ambulance along actual OSRM geometry points
+        step1 = disp.post("/api/cases/CASE-P6-MOVE/ambulance/advance/", {"step_fraction": 0.5}, format="json")
+        self.assertEqual(step1.status_code, 200)
+        amb = step1.data["ambulance"]
+        self.assertTrue(amb["simulated"])
+        self.assertEqual(amb["status"], "EN_ROUTE")
+        self.assertGreater(amb["route_progress_pct"], 0)
+        # Position matches an exact vertex from route_geometry (never straight-line fabricated)
+        idx = amb["route_progress_index"]
+        self.assertAlmostEqual(amb["current_lon"], amb["route_geometry"][idx][0], places=6)
+        self.assertAlmostEqual(amb["current_lat"], amb["route_geometry"][idx][1], places=6)
+
+        # Complete simulated arrival
+        step2 = disp.post("/api/cases/CASE-P6-MOVE/ambulance/advance/", {"step_fraction": 1.0}, format="json")
+        self.assertEqual(step2.data["ambulance"]["status"], "ARRIVED_SIMULATED")
+        self.assertEqual(step2.data["ambulance"]["route_progress_pct"], 100.0)
+
+        # Material pre-alert update right after Plan A confirmation (<60s) must be rate-limited (429)
+        throttled = disp.post("/api/cases/CASE-P6-MOVE/material-update/", {}, format="json")
+        self.assertEqual(throttled.status_code, 429)
+        self.assertEqual(throttled.data["error_code"], "RATE_LIMITED")
+        self.assertGreaterEqual(throttled.data["retry_after_seconds"], 1)
+
+        # Age last pre-alert > 60s -> update succeeds to current hospital only
+        PreAlert.objects.filter(case__case_id="CASE-P6-MOVE").update(
+            sent_at=timezone.now() - timedelta(seconds=65)
+        )
+        ok_upd = disp.post("/api/cases/CASE-P6-MOVE/material-update/", {}, format="json")
+        self.assertEqual(ok_upd.status_code, 201)
+        self.assertTrue(ok_upd.data["is_material_update"])
+        self.assertEqual(ok_upd.data["hospital_code"], "H01")
+        self.assertTrue(
+            AuditEvent.objects.filter(
+                case__case_id="CASE-P6-MOVE", event_type="MATERIAL_PRE_ALERT_UPDATE_SENT"
+            ).exists()
+        )
+        self.assertTrue(
+            AuditEvent.objects.filter(
+                case__case_id="CASE-P6-MOVE", event_type="AMBULANCE_SIMULATED_PROGRESS"
+            ).exists()
+        )

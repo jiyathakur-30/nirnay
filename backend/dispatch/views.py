@@ -13,6 +13,7 @@ from rest_framework.views import APIView
 from dispatch.models import (
     Ambulance,
     AuditEvent,
+    CrewEvent,
     EmergencyCase,
     FallbackProposal,
     Hospital,
@@ -23,16 +24,21 @@ from dispatch.osrm import OSRMUnavailableError
 from dispatch.permissions import (
     CanAccessCase,
     CanAccessHospital,
+    IsCrewUser,
+    IsDispatcherAdminOrCrew,
     IsDispatcherOrAdmin,
     IsHospitalUser,
     get_user_profile,
 )
 from dispatch.serializers import (
+    AmbulanceStateSerializer,
     AuditEventSerializer,
     CaseCreateSerializer,
     CaseDetailSerializer,
     ConfigVersionSerializer,
     ConfirmPlanASerializer,
+    CrewEventCreateSerializer,
+    CrewEventSerializer,
     FallbackDecisionSerializer,
     FallbackProposalSerializer,
     HospitalDetailSerializer,
@@ -43,6 +49,7 @@ from dispatch.serializers import (
 from dispatch.services import (
     ActiveConfigMissingError,
     PreAlertWorkflowError,
+    advance_ambulance_route,
     confirm_plan_a,
     decide_fallback_proposal,
     expire_overdue_pre_alerts,
@@ -50,6 +57,8 @@ from dispatch.services import (
     prepare_fallback_for_case,
     respond_to_pre_alert,
     run_case_ranking,
+    send_material_pre_alert_update,
+    submit_crew_event,
 )
 
 
@@ -276,6 +285,7 @@ def _serialize_auth_user(user) -> dict:
         "username": user.username,
         "role": profile.role if profile is not None else ("ADMIN" if user.is_superuser else "UNKNOWN"),
         "hospital_code": profile.hospital.code if (profile and profile.hospital_id) else None,
+        "ambulance_call_sign": profile.ambulance.call_sign if (profile and profile.ambulance_id) else None,
     }
 
 
@@ -440,6 +450,9 @@ class DispatchAlertsView(APIView):
                     "FALLBACK_REJECTED",
                     "DESTINATION_CHANGED",
                     "PRE_ALERT_SUPERSEDED",
+                    "CREW_EVENT_SUBMITTED",
+                    "CREW_EVENT_RERANKED",
+                    "MATERIAL_PRE_ALERT_UPDATE_SENT",
                 ]
             )
             .select_related("case")
@@ -521,3 +534,133 @@ class FallbackDecideView(APIView):
         data = FallbackProposalSerializer(proposal).data
         data["idempotent_replay"] = not created
         return Response(data, status=status.HTTP_200_OK)
+
+
+class CrewActiveCaseView(APIView):
+    """GET /api/crew/active-case/ — assigned ambulance & latest active case for crew."""
+
+    permission_classes = [IsAuthenticated, IsCrewUser]
+
+    def get(self, request):
+        profile = get_user_profile(request.user)
+        amb = profile.ambulance if profile else None
+        qs = EmergencyCase.objects.select_related("ambulance", "selected_hospital")
+        if amb is not None:
+            active = qs.filter(ambulance=amb).order_by("-created_at", "-id").first()
+        else:
+            active = qs.order_by("-created_at", "-id").first()
+        return Response(
+            {
+                "ambulance": AmbulanceStateSerializer(amb).data if amb else None,
+                "case": CaseDetailSerializer(active).data if active else None,
+            }
+        )
+
+
+class CaseCrewEventsView(APIView):
+    """GET/POST /api/cases/{case_id}/crew-events/ — structured crew event submission & history."""
+
+    def get_permissions(self):
+        if self.request.method == "POST":
+            return [IsAuthenticated(), IsCrewUser()]
+        return [IsAuthenticated(), IsDispatcherAdminOrCrew()]
+
+    def get(self, request, case_id: str):
+        case = get_object_or_404(EmergencyCase, case_id=case_id)
+        events = (
+            CrewEvent.objects.filter(case=case)
+            .select_related("case", "ambulance", "submitted_by")
+            .order_by("-created_at", "-id")
+        )
+        return Response(CrewEventSerializer(events, many=True).data)
+
+    def post(self, request, case_id: str):
+        case = get_object_or_404(EmergencyCase, case_id=case_id)
+        serializer = CrewEventCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        idem_key = _extract_idempotency_key(request)
+        try:
+            evt, created = submit_crew_event(
+                case=case,
+                actor=request.user,
+                event_type=serializer.validated_data["event_type"],
+                vitals=serializer.validated_data.get("vitals", {}),
+                bleeding_control=serializer.validated_data.get("bleeding_control", "Unknown"),
+                tourniquet=serializer.validated_data.get("tourniquet", "Unknown"),
+                crew_suggestion=serializer.validated_data.get("crew_suggestion", ""),
+                idempotency_key=idem_key,
+            )
+        except OSRMUnavailableError as exc:
+            return Response(
+                {
+                    "error_code": "OSRM_UNAVAILABLE",
+                    "detail": f"Event recorded, but routing unavailable for re-ranking. ({exc})",
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        except PreAlertWorkflowError as exc:
+            return Response(
+                {"error_code": exc.code, "detail": exc.message},
+                status=exc.http_status,
+            )
+        data = CrewEventSerializer(evt).data
+        data["idempotent_replay"] = not created
+        return Response(data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+
+class CaseMaterialUpdateView(APIView):
+    """POST /api/cases/{case_id}/material-update/ — rate-limited update to current hospital."""
+
+    permission_classes = [IsAuthenticated, IsDispatcherOrAdmin]
+
+    def post(self, request, case_id: str):
+        case = get_object_or_404(EmergencyCase, case_id=case_id)
+        idem_key = _extract_idempotency_key(request)
+        try:
+            alert, created = send_material_pre_alert_update(
+                case=case,
+                actor=request.user,
+                idempotency_key=idem_key,
+            )
+        except PreAlertWorkflowError as exc:
+            body = {"error_code": exc.code, "detail": exc.message}
+            if hasattr(exc, "retry_after_seconds"):
+                body["retry_after_seconds"] = exc.retry_after_seconds
+            return Response(body, status=exc.http_status)
+        data = PreAlertSerializer(alert).data
+        data["idempotent_replay"] = not created
+        return Response(data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+
+class CaseAmbulanceView(APIView):
+    """GET /api/cases/{case_id}/ambulance/ — simulated ambulance position & route progress."""
+
+    permission_classes = [IsAuthenticated, IsDispatcherAdminOrCrew]
+
+    def get(self, request, case_id: str):
+        case = get_object_or_404(EmergencyCase.objects.select_related("ambulance"), case_id=case_id)
+        if case.ambulance is None:
+            return Response({"ambulance": None})
+        return Response({"ambulance": AmbulanceStateSerializer(case.ambulance).data})
+
+
+class CaseAmbulanceAdvanceView(APIView):
+    """POST /api/cases/{case_id}/ambulance/advance/ — step simulated ambulance along OSRM route."""
+
+    permission_classes = [IsAuthenticated, IsDispatcherOrAdmin]
+
+    def post(self, request, case_id: str):
+        case = get_object_or_404(EmergencyCase.objects.select_related("ambulance"), case_id=case_id)
+        raw_step = request.data.get("step_fraction", 0.25) if isinstance(request.data, dict) else 0.25
+        try:
+            step = float(raw_step)
+        except (TypeError, ValueError):
+            step = 0.25
+        try:
+            amb = advance_ambulance_route(case=case, actor=request.user, step_fraction=step)
+        except PreAlertWorkflowError as exc:
+            return Response(
+                {"error_code": exc.code, "detail": exc.message},
+                status=exc.http_status,
+            )
+        return Response({"ambulance": AmbulanceStateSerializer(amb).data})

@@ -17,6 +17,7 @@ from django.utils import timezone
 from dispatch.models import (
     AuditEvent,
     ConfigVersion,
+    CrewEvent,
     DispatchCandidate,
     DispatchDecision,
     EmergencyCase,
@@ -106,6 +107,9 @@ def run_case_ranking(
     now: datetime | None = None,
     idempotency_key: str | None = None,
     osrm_client: OSRMClient | None = None,
+    origin_lat: float | None = None,
+    origin_lon: float | None = None,
+    origin_source: str = "pickup",
 ) -> tuple[RankingSnapshot, bool]:
     """Run ranking for `case` via the pure-Python matcher and persist snapshot + audit.
 
@@ -135,11 +139,14 @@ def run_case_ranking(
     )
     hospitals_by_code = {h.code: h for h in hospitals}
 
+    eval_origin_lat = float(origin_lat) if origin_lat is not None else case.pickup_lat
+    eval_origin_lon = float(origin_lon) if origin_lon is not None else case.pickup_lon
+
     client = osrm_client if osrm_client is not None else _get_default_osrm_client()
     try:
         osrm_routes = client.fetch_routes_for_hospitals(
-            origin_lat=case.pickup_lat,
-            origin_lon=case.pickup_lon,
+            origin_lat=eval_origin_lat,
+            origin_lon=eval_origin_lon,
             hospitals=hospitals,
         )
     except OSRMUnavailableError as exc:
@@ -260,6 +267,9 @@ def run_case_ranking(
 
     input_snapshot = {
         "evaluated_at": eval_time.isoformat(),
+        "origin_source": origin_source,
+        "origin_lat": eval_origin_lat,
+        "origin_lon": eval_origin_lon,
         "pickup_lat": case.pickup_lat,
         "pickup_lon": case.pickup_lon,
         "condition": case.condition,
@@ -579,6 +589,28 @@ def confirm_plan_a(
         locked_case.selected_hospital = snapshot.plan_a_hospital
         locked_case.status = EmergencyCase.Status.PRE_ALERT_SENT
         locked_case.save(update_fields=["selected_hospital", "status", "updated_at"])
+
+        # Seed simulated ambulance route geometry from the actual OSRM Plan A route (never changes status).
+        if locked_case.ambulance_id and plan_a_cand.route_geometry:
+            amb = locked_case.ambulance
+            geom = list(plan_a_cand.route_geometry)
+            amb.route_geometry = geom
+            amb.route_destination = snapshot.plan_a_hospital
+            amb.route_progress_index = 0
+            amb.route_progress_pct = 0.0
+            amb.current_lon = float(geom[0][0])
+            amb.current_lat = float(geom[0][1])
+            amb.save(
+                update_fields=[
+                    "route_geometry",
+                    "route_destination",
+                    "route_progress_index",
+                    "route_progress_pct",
+                    "current_lon",
+                    "current_lat",
+                    "updated_at",
+                ]
+            )
 
         AuditEvent.objects.create(
             event_type="PLAN_A_CONFIRMED",
@@ -1157,18 +1189,48 @@ def decide_fallback_proposal(
             simulated=True,
         )
 
-        # Supersede previous pre-alert WITHOUT overwriting its historical response_state!
+        # Supersede previous active pre-alert WITHOUT overwriting its historical response_state!
         prev_alert = proposal.trigger_pre_alert
-        prev_alert.is_superseded = True
-        prev_alert.superseded_at = eval_time
-        prev_alert.superseded_by = new_alert
-        prev_alert.save(update_fields=["is_superseded", "superseded_at", "superseded_by", "updated_at"])
+        if prev_alert is None:
+            prev_alert = (
+                PreAlert.objects.filter(case=parent_case, is_superseded=False)
+                .exclude(pk=new_alert.pk)
+                .order_by("-sent_at", "-id")
+                .first()
+            )
+        if prev_alert is not None:
+            prev_alert.is_superseded = True
+            prev_alert.superseded_at = eval_time
+            prev_alert.superseded_by = new_alert
+            prev_alert.save(update_fields=["is_superseded", "superseded_at", "superseded_by", "updated_at"])
 
         # Update destination & case status ONLY — ambulance status strictly untouched!
         old_dest_code = parent_case.selected_hospital.code if parent_case.selected_hospital_id else None
         parent_case.selected_hospital = proposal.proposed_hospital
         parent_case.status = EmergencyCase.Status.PRE_ALERT_SENT
         parent_case.save(update_fields=["selected_hospital", "status", "updated_at"])
+
+        # Update ambulance route geometry to approved destination using actual OSRM geometry (never status).
+        if parent_case.ambulance_id and proposed_cand.route_geometry:
+            amb = parent_case.ambulance
+            geom = list(proposed_cand.route_geometry)
+            amb.route_geometry = geom
+            amb.route_destination = proposal.proposed_hospital
+            amb.route_progress_index = 0
+            amb.route_progress_pct = 0.0
+            amb.current_lon = float(geom[0][0])
+            amb.current_lat = float(geom[0][1])
+            amb.save(
+                update_fields=[
+                    "route_geometry",
+                    "route_destination",
+                    "route_progress_index",
+                    "route_progress_pct",
+                    "current_lon",
+                    "current_lat",
+                    "updated_at",
+                ]
+            )
 
         proposal.status = FallbackProposal.Status.APPROVED
         proposal.dispatcher_decision_reason = clean_reason
@@ -1229,20 +1291,21 @@ def decide_fallback_proposal(
                 "approved_by": actor.username,
             },
         )
-        AuditEvent.objects.create(
-            event_type="PRE_ALERT_SUPERSEDED",
-            actor=actor,
-            actor_label=actor.username,
-            case=parent_case,
-            object_type="PreAlert",
-            object_id=str(prev_alert.pk),
-            timestamp=eval_time,
-            payload={
-                "superseded_pre_alert_id": prev_alert.pk,
-                "preserved_response_state": prev_alert.response_state,
-                "superseded_by_pre_alert_id": new_alert.pk,
-            },
-        )
+        if prev_alert is not None:
+            AuditEvent.objects.create(
+                event_type="PRE_ALERT_SUPERSEDED",
+                actor=actor,
+                actor_label=actor.username,
+                case=parent_case,
+                object_type="PreAlert",
+                object_id=str(prev_alert.pk),
+                timestamp=eval_time,
+                payload={
+                    "superseded_pre_alert_id": prev_alert.pk,
+                    "preserved_response_state": prev_alert.response_state,
+                    "superseded_by_pre_alert_id": new_alert.pk,
+                },
+            )
         AuditEvent.objects.create(
             event_type="PRE_ALERT_CREATED",
             actor=actor,
@@ -1262,3 +1325,509 @@ def decide_fallback_proposal(
         )
 
     return proposal, True
+
+
+# ---- Phase 6: Crew Heavy-Bleeding Event, Rate-Limited Updates & Simulated Movement ----
+
+ALLOWED_VITAL_KEYS = ("systolic_bp", "hr", "spo2", "avpu")
+
+
+def _normalize_vitals(raw_vitals: Mapping | None) -> dict:
+    """Ensure missing vitals are explicitly stored as 'Unknown' — never fabricated."""
+    raw = dict(raw_vitals or {})
+    normalized: dict = {}
+    for key in ALLOWED_VITAL_KEYS:
+        val = raw.get(key)
+        if val is None or (isinstance(val, str) and val.strip() in {"", "Unknown", "unknown"}):
+            normalized[key] = "Unknown"
+        else:
+            normalized[key] = val
+    return normalized
+
+
+def submit_crew_event(
+    case: EmergencyCase,
+    actor,
+    *,
+    event_type: str,
+    vitals: Mapping | None = None,
+    bleeding_control: str = "Unknown",
+    tourniquet: str = "Unknown",
+    crew_suggestion: str = "",
+    idempotency_key: str | None = None,
+    now: datetime | None = None,
+    osrm_client: OSRMClient | None = None,
+) -> tuple[CrewEvent, bool]:
+    """Handle explicit crew-submitted Heavy Bleeding or Clinical Diversion event.
+
+    - Only CREW users assigned to the case's ambulance may submit (never driver while driving).
+    - Missing vitals stay explicitly 'Unknown'.
+    - Duplicate submissions with the same idempotency key create only one event.
+    - HEAVY_BLEEDING triggers re-ranking from the simulated current ambulance position
+      via the Phase 1 pure-Python matcher and reuses FallbackProposal for dispatcher approval.
+    - CLINICAL_DIVERSION records crew judgement without blocking or auto-switching.
+    """
+    try:
+        profile = actor.profile
+    except UserProfile.DoesNotExist:
+        profile = None
+
+    if profile is None or profile.role != UserProfile.Role.CREW:
+        raise PreAlertWorkflowError("FORBIDDEN", "Only crew/attendant users may submit crew events.", 403)
+    if profile.ambulance_id and case.ambulance_id and profile.ambulance_id != case.ambulance_id:
+        raise PreAlertWorkflowError(
+            "WRONG_AMBULANCE",
+            "Crew account is not assigned to this case's ambulance.",
+            403,
+        )
+
+    if idempotency_key:
+        existing = (
+            CrewEvent.objects.filter(idempotency_key=idempotency_key)
+            .select_related("case", "ambulance", "previous_snapshot", "reranked_snapshot")
+            .first()
+        )
+        if existing is not None:
+            if existing.case_id != case.pk:
+                raise PreAlertWorkflowError(
+                    "IDEMPOTENCY_KEY_CONFLICT",
+                    "Idempotency key already used for a different case.",
+                    409,
+                )
+            return existing, False
+
+    norm_type = (event_type or "").strip().upper()
+    if norm_type not in {CrewEvent.EventType.HEAVY_BLEEDING, CrewEvent.EventType.CLINICAL_DIVERSION}:
+        raise PreAlertWorkflowError(
+            "INVALID_EVENT_TYPE",
+            "Only HEAVY_BLEEDING or CLINICAL_DIVERSION events are supported.",
+            400,
+        )
+
+    if bleeding_control not in {"Controlled", "Not Controlled", "Unknown"}:
+        bleeding_control = "Unknown"
+    if tourniquet not in {"Yes", "No", "Unknown"}:
+        tourniquet = "Unknown"
+
+    eval_time = now if now is not None else timezone.now()
+    clean_vitals = _normalize_vitals(vitals)
+    clean_suggestion = (crew_suggestion or "").strip()[:240]
+
+    # Record-only clinical diversion (never blocks crew clinical judgement)
+    if norm_type == CrewEvent.EventType.CLINICAL_DIVERSION:
+        with transaction.atomic():
+            locked_case = EmergencyCase.objects.select_for_update(of=("self",)).get(pk=case.pk)
+            evt = CrewEvent.objects.create(
+                case=locked_case,
+                ambulance=locked_case.ambulance,
+                submitted_by=actor,
+                event_type=norm_type,
+                vitals=clean_vitals,
+                bleeding_control=bleeding_control,
+                tourniquet=tourniquet,
+                crew_suggestion=clean_suggestion,
+                is_material=False,
+                idempotency_key=idempotency_key,
+                simulated=True,
+            )
+            if clean_suggestion:
+                locked_case.clinical_diversion_note = clean_suggestion
+                locked_case.save(update_fields=["clinical_diversion_note", "updated_at"])
+            AuditEvent.objects.create(
+                event_type="CREW_CLINICAL_DIVERSION_RECORDED",
+                actor=actor,
+                actor_label=actor.username,
+                case=locked_case,
+                object_type="CrewEvent",
+                object_id=str(evt.pk),
+                timestamp=eval_time,
+                idempotency_key=f"audit:crew:{idempotency_key}" if idempotency_key else None,
+                payload={
+                    "vitals": clean_vitals,
+                    "bleeding_control": bleeding_control,
+                    "tourniquet": tourniquet,
+                    "crew_suggestion": clean_suggestion or None,
+                    "simulated": True,
+                },
+            )
+        return evt, True
+
+    # ---- HEAVY_BLEEDING material deterioration event ----
+    with transaction.atomic():
+        locked_case = EmergencyCase.objects.select_for_update(of=("self",)).select_related(
+            "ambulance", "selected_hospital"
+        ).get(pk=case.pk)
+        prev_snapshot = (
+            RankingSnapshot.objects.filter(case=locked_case)
+            .select_related("plan_a_hospital", "plan_b_hospital")
+            .order_by("-created_at", "-id")
+            .first()
+        )
+        prev_status = locked_case.status
+        active_events = list(locked_case.active_events or [])
+        if "heavy_bleeding" not in active_events:
+            active_events.append("heavy_bleeding")
+        locked_case.active_events = active_events
+        locked_case.save(update_fields=["active_events", "updated_at"])
+
+        crew_evt = CrewEvent.objects.create(
+            case=locked_case,
+            ambulance=locked_case.ambulance,
+            submitted_by=actor,
+            event_type=norm_type,
+            vitals=clean_vitals,
+            bleeding_control=bleeding_control,
+            tourniquet=tourniquet,
+            crew_suggestion=clean_suggestion,
+            is_material=True,
+            previous_snapshot=prev_snapshot,
+            idempotency_key=idempotency_key,
+            simulated=True,
+        )
+        AuditEvent.objects.create(
+            event_type="CREW_EVENT_SUBMITTED",
+            actor=actor,
+            actor_label=actor.username,
+            case=locked_case,
+            object_type="CrewEvent",
+            object_id=str(crew_evt.pk),
+            timestamp=eval_time,
+            idempotency_key=f"audit:crew:{idempotency_key}" if idempotency_key else None,
+            payload={
+                "event_type": norm_type,
+                "vitals": clean_vitals,
+                "bleeding_control": bleeding_control,
+                "tourniquet": tourniquet,
+                "crew_suggestion": clean_suggestion or None,
+                "simulated": True,
+                "automatic_detection": False,
+            },
+        )
+
+    # Re-rank from simulated current ambulance position (if linked) using Phase 1 matcher.
+    if locked_case.ambulance_id:
+        origin_lat = locked_case.ambulance.current_lat
+        origin_lon = locked_case.ambulance.current_lon
+        origin_source = "simulated_ambulance_position"
+    else:
+        origin_lat = locked_case.pickup_lat
+        origin_lon = locked_case.pickup_lon
+        origin_source = "pickup"
+
+    reranked_snapshot, _ = run_case_ranking(
+        case=locked_case,
+        actor=actor,
+        now=eval_time,
+        idempotency_key=f"crew-event-rank:{crew_evt.pk}",
+        osrm_client=osrm_client,
+        origin_lat=origin_lat,
+        origin_lon=origin_lon,
+        origin_source=origin_source,
+    )
+
+    # Preserve active destination and prior case status — NEVER auto-switch destination!
+    if locked_case.selected_hospital_id and locked_case.status != prev_status and reranked_snapshot.plan_a_hospital_id:
+        locked_case.status = prev_status
+        locked_case.save(update_fields=["status", "updated_at"])
+
+    switch_rec = reranked_snapshot.switch_recommendation or {}
+    switch_action = switch_rec.get("action")
+    improvement_min = switch_rec.get("improvement_min")
+    added_caps = list(reranked_snapshot.added_capabilities_from_events or [])
+    prev_plan_a = prev_snapshot.plan_a_hospital.code if (prev_snapshot and prev_snapshot.plan_a_hospital_id) else None
+    new_plan_a = reranked_snapshot.plan_a_hospital.code if reranked_snapshot.plan_a_hospital_id else None
+    prev_plan_b = prev_snapshot.plan_b_hospital.code if (prev_snapshot and prev_snapshot.plan_b_hospital_id) else None
+    new_plan_b = reranked_snapshot.plan_b_hospital.code if reranked_snapshot.plan_b_hospital_id else None
+
+    change_summary = {
+        "event_type": norm_type,
+        "origin_source": origin_source,
+        "origin_lat": origin_lat,
+        "origin_lon": origin_lon,
+        "added_capabilities": added_caps,
+        "previous_plan_a": prev_plan_a,
+        "new_plan_a": new_plan_a,
+        "previous_plan_b": prev_plan_b,
+        "new_plan_b": new_plan_b,
+        "switch_action": switch_action,
+        "improvement_min": improvement_min,
+        "reason": switch_rec.get("reason", ""),
+    }
+
+    with transaction.atomic():
+        crew_evt.reranked_snapshot = reranked_snapshot
+        crew_evt.change_summary = change_summary
+        crew_evt.save(update_fields=["reranked_snapshot", "change_summary"])
+
+        AuditEvent.objects.create(
+            event_type="CREW_EVENT_RERANKED",
+            actor=actor,
+            actor_label=actor.username,
+            case=locked_case,
+            object_type="RankingSnapshot",
+            object_id=str(reranked_snapshot.pk),
+            timestamp=eval_time,
+            idempotency_key=f"audit:crew_rerank:{crew_evt.pk}",
+            payload={
+                "crew_event_id": crew_evt.pk,
+                "previous_snapshot_id": prev_snapshot.pk if prev_snapshot else None,
+                "reranked_snapshot_id": reranked_snapshot.pk,
+                "change_summary": change_summary,
+                "destination_changed": False,
+            },
+        )
+
+        # Reuse Phase 5 FallbackProposal approval workflow when a switch should be reviewed.
+        if switch_action in {"PROMPT_IMMEDIATE_SWITCH", "SUGGEST_SWITCH", "NO_ELIGIBLE_HOSPITAL"}:
+            prev_hosp = locked_case.selected_hospital or (
+                prev_snapshot.plan_a_hospital if prev_snapshot else None
+            )
+            proposed_hosp = reranked_snapshot.plan_a_hospital
+            proposed_cand = (
+                DispatchCandidate.objects.filter(snapshot=reranked_snapshot, hospital=proposed_hosp).first()
+                if proposed_hosp is not None
+                else None
+            )
+            if switch_action == "PROMPT_IMMEDIATE_SWITCH":
+                trig_state = "HEAVY_BLEEDING_INELIGIBLE"
+                prop_status = FallbackProposal.Status.PENDING
+                caps_note = f" Added required: {', '.join(added_caps)}." if added_caps else ""
+                prop_reason = (
+                    f"Heavy bleeding reported. Current destination "
+                    f"{prev_hosp.short_name if prev_hosp else '—'} is no longer eligible.{caps_note} "
+                    f"{proposed_hosp.short_name if proposed_hosp else 'No hospital'} is proposed next."
+                )
+            elif switch_action == "SUGGEST_SWITCH":
+                trig_state = "HEAVY_BLEEDING_IMPROVED"
+                prop_status = FallbackProposal.Status.PENDING
+                prop_reason = (
+                    f"Heavy bleeding reported. {proposed_hosp.short_name} improves expected time "
+                    f"by {float(improvement_min or 0):.1f} min (meets switch margin). "
+                    "Awaiting dispatcher approval."
+                )
+            else:
+                trig_state = "HEAVY_BLEEDING_INELIGIBLE"
+                prop_status = FallbackProposal.Status.NO_ELIGIBLE_HOSPITAL
+                prop_reason = (
+                    "Heavy bleeding reported. No eligible hospital satisfies updated requirements; "
+                    "manual dispatcher decision required."
+                )
+
+            if prev_hosp is not None:
+                prop, prop_created = FallbackProposal.objects.get_or_create(
+                    trigger_crew_event=crew_evt,
+                    defaults={
+                        "case": locked_case,
+                        "trigger_state": trig_state,
+                        "previous_hospital": prev_hosp,
+                        "proposed_hospital": proposed_hosp,
+                        "previous_snapshot": prev_snapshot,
+                        "reranked_snapshot": reranked_snapshot,
+                        "proposed_eta_minutes": proposed_cand.eta_minutes if proposed_cand else None,
+                        "proposed_expected_time_min": proposed_cand.expected_time_min if proposed_cand else None,
+                        "proposed_freshness_state": proposed_cand.freshness_state if proposed_cand else "",
+                        "reason": prop_reason,
+                        "change_summary": change_summary,
+                        "status": prop_status,
+                    },
+                )
+                if prop_created:
+                    AuditEvent.objects.create(
+                        event_type="PLAN_B_PROPOSED",
+                        actor=actor,
+                        actor_label=actor.username,
+                        case=locked_case,
+                        object_type="FallbackProposal",
+                        object_id=str(prop.pk),
+                        timestamp=eval_time,
+                        idempotency_key=f"audit:crew_proposal:{crew_evt.pk}",
+                        payload={
+                            "trigger_crew_event_id": crew_evt.pk,
+                            "trigger_state": trig_state,
+                            "previous_hospital_code": prev_hosp.code,
+                            "proposed_hospital_code": proposed_hosp.code if proposed_hosp else None,
+                            "contacted_proposed_hospital": False,
+                            "destination_changed": False,
+                        },
+                    )
+
+    return crew_evt, True
+
+
+def send_material_pre_alert_update(
+    case: EmergencyCase,
+    actor,
+    *,
+    idempotency_key: str | None = None,
+    now: datetime | None = None,
+) -> tuple[PreAlert, bool]:
+    """Send a rate-limited material-change update ONLY to the current active hospital."""
+    eval_time = now if now is not None else timezone.now()
+    if not case.selected_hospital_id:
+        raise PreAlertWorkflowError(
+            "NO_ACTIVE_HOSPITAL",
+            "No active destination hospital has been confirmed for this case.",
+            400,
+        )
+
+    cfg_obj = get_active_config_version()
+    rate_limit_sec = int(cfg_obj.payload.get("workflow", {}).get("material_update_rate_limit_sec", 60))
+
+    with transaction.atomic():
+        locked_case = EmergencyCase.objects.select_for_update(of=("self",)).select_related(
+            "selected_hospital", "ambulance"
+        ).get(pk=case.pk)
+
+        if idempotency_key:
+            existing = PreAlert.objects.filter(idempotency_key=idempotency_key).first()
+            if existing is not None:
+                return existing, False
+
+        latest_to_current = (
+            PreAlert.objects.filter(case=locked_case, hospital=locked_case.selected_hospital)
+            .order_by("-sent_at", "-id")
+            .first()
+        )
+        if latest_to_current is not None:
+            elapsed = (eval_time - latest_to_current.sent_at).total_seconds()
+            if elapsed < rate_limit_sec:
+                retry_after = max(1, int(rate_limit_sec - elapsed))
+                AuditEvent.objects.create(
+                    event_type="MATERIAL_PRE_ALERT_UPDATE_RATE_LIMITED",
+                    actor=actor,
+                    actor_label=actor.username,
+                    case=locked_case,
+                    object_type="Hospital",
+                    object_id=locked_case.selected_hospital.code,
+                    timestamp=eval_time,
+                    payload={
+                        "elapsed_seconds": round(elapsed, 1),
+                        "rate_limit_seconds": rate_limit_sec,
+                        "retry_after_seconds": retry_after,
+                    },
+                )
+                err = PreAlertWorkflowError(
+                    "RATE_LIMITED",
+                    f"Material update rate-limited: wait {retry_after}s before sending another update to {locked_case.selected_hospital.short_name}.",
+                    429,
+                )
+                err.retry_after_seconds = retry_after
+                raise err
+
+        latest_snap = (
+            RankingSnapshot.objects.filter(case=locked_case)
+            .order_by("-created_at", "-id")
+            .first()
+        )
+        cand = (
+            DispatchCandidate.objects.filter(snapshot=latest_snap, hospital=locked_case.selected_hospital).first()
+            if latest_snap is not None
+            else None
+        )
+        if latest_snap is None or cand is None:
+            raise PreAlertWorkflowError("SNAPSHOT_MISSING", "No ranking snapshot available for update.", 400)
+
+        payload = _build_minimum_pre_alert_payload(locked_case, latest_snap, cand)
+        timeout_seconds = int(cfg_obj.payload.get("workflow", {}).get("pre_alert_timeout_sec", 60))
+        update_alert = PreAlert.objects.create(
+            case=locked_case,
+            hospital=locked_case.selected_hospital,
+            snapshot=latest_snap,
+            plan_role="Update",
+            payload=payload,
+            sent_at=eval_time,
+            timeout_at=eval_time + timedelta(seconds=timeout_seconds),
+            timeout_seconds=timeout_seconds,
+            response_state=PreAlert.ResponseState.PENDING,
+            is_material_update=True,
+            idempotency_key=idempotency_key,
+            simulated=True,
+        )
+        AuditEvent.objects.create(
+            event_type="MATERIAL_PRE_ALERT_UPDATE_SENT",
+            actor=actor,
+            actor_label=actor.username,
+            case=locked_case,
+            object_type="PreAlert",
+            object_id=str(update_alert.pk),
+            timestamp=eval_time,
+            idempotency_key=f"audit:mat_update:{idempotency_key}" if idempotency_key else None,
+            payload={
+                "hospital_code": locked_case.selected_hospital.code,
+                "active_events": list(locked_case.active_events or []),
+                "rate_limit_seconds": rate_limit_sec,
+                "simulated": True,
+            },
+        )
+    return update_alert, True
+
+
+def advance_ambulance_route(
+    case: EmergencyCase,
+    actor,
+    *,
+    step_fraction: float = 0.25,
+    now: datetime | None = None,
+):
+    """Advance simulated ambulance position along its actual OSRM route geometry.
+
+    Never uses straight-line interpolation, live GPS, or live traffic.
+    Never blocks on hospital response or fallback approval.
+    """
+    eval_time = now if now is not None else timezone.now()
+    if not case.ambulance_id:
+        raise PreAlertWorkflowError("NO_AMBULANCE", "No ambulance is assigned to this case.", 400)
+
+    frac = max(0.05, min(1.0, float(step_fraction)))
+    with transaction.atomic():
+        amb = case.ambulance.__class__.objects.select_for_update().get(pk=case.ambulance_id)
+        geom = list(amb.route_geometry or [])
+        if len(geom) < 2:
+            raise PreAlertWorkflowError(
+                "NO_ROUTE_GEOMETRY",
+                "No OSRM route geometry assigned to this ambulance yet. Confirm a destination first.",
+                400,
+            )
+
+        last_idx = len(geom) - 1
+        step_pts = max(1, round(last_idx * frac))
+        new_idx = min(last_idx, amb.route_progress_index + step_pts)
+        lon, lat = geom[new_idx]
+        pct = round((new_idx / last_idx) * 100.0, 1)
+
+        amb.route_progress_index = new_idx
+        amb.route_progress_pct = pct
+        amb.current_lon = float(lon)
+        amb.current_lat = float(lat)
+        amb.status = "ARRIVED_SIMULATED" if new_idx >= last_idx else "EN_ROUTE"
+        amb.save(
+            update_fields=[
+                "route_progress_index",
+                "route_progress_pct",
+                "current_lon",
+                "current_lat",
+                "status",
+                "updated_at",
+            ]
+        )
+
+        AuditEvent.objects.create(
+            event_type="AMBULANCE_SIMULATED_PROGRESS",
+            actor=actor if getattr(actor, "is_authenticated", False) else None,
+            actor_label=getattr(actor, "username", "system"),
+            case=case,
+            object_type="Ambulance",
+            object_id=amb.call_sign,
+            timestamp=eval_time,
+            payload={
+                "lat": amb.current_lat,
+                "lon": amb.current_lon,
+                "progress_index": new_idx,
+                "geometry_points": len(geom),
+                "progress_pct": pct,
+                "status": amb.status,
+                "simulated": True,
+                "live_gps": False,
+            },
+        )
+    return amb

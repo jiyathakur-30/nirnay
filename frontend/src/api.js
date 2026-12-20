@@ -217,3 +217,41 @@ export function decideFallback(
     onUnauthorized,
   });
 }
+
+export function fetchCrewActiveCase(onUnauthorized) {
+  return request("/crew/active-case/", { onUnauthorized });
+}
+
+export function fetchCaseCrewEvents(caseId, onUnauthorized) {
+  return request(`/cases/${encodeURIComponent(caseId)}/crew-events/`, { onUnauthorized });
+}
+
+export function submitCrewEvent(caseId, payload, idempotencyKey, onUnauthorized) {
+  return request(`/cases/${encodeURIComponent(caseId)}/crew-events/`, {
+    method: "POST",
+    body: payload,
+    headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {},
+    onUnauthorized,
+  });
+}
+
+export function sendMaterialUpdate(caseId, idempotencyKey, onUnauthorized) {
+  return request(`/cases/${encodeURIComponent(caseId)}/material-update/`, {
+    method: "POST",
+    body: {},
+    headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {},
+    onUnauthorized,
+  });
+}
+
+export function fetchCaseAmbulance(caseId, onUnauthorized) {
+  return request(`/cases/${encodeURIComponent(caseId)}/ambulance/`, { onUnauthorized });
+}
+
+export function advanceCaseAmbulance(caseId, stepFraction = 0.25, onUnauthorized) {
+  return request(`/cases/${encodeURIComponent(caseId)}/ambulance/advance/`, {
+    method: "POST",
+    body: { step_fraction: stepFraction },
+    onUnauthorized,
+  });
+}

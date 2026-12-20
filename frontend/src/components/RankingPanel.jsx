@@ -58,6 +58,16 @@ export default function RankingPanel({
   onConfirmPlanA,
   confirmLoading,
   confirmError,
+  ambulance,
+  onAdvanceAmbulance,
+  advancingAmbulance,
+  autoMove,
+  onToggleAutoMove,
+  crewEvents = [],
+  onSendMaterialUpdate,
+  updateLoading,
+  updateMessage,
+  updateError,
 }) {
   const allRows = ranking
     ? [...(ranking.eligible || []), ...(ranking.excluded || [])]
@@ -200,6 +210,95 @@ export default function RankingPanel({
             fallbackLoading={fallbackLoading}
             fallbackError={fallbackError}
           />
+
+          {ambulance && (ambulance.route_geometry || []).length >= 2 && (
+            <div className="confirm-box" style={{ borderColor: "var(--border-strong)" }}>
+              <div className="row-top" style={{ marginBottom: "0.3rem" }}>
+                <strong style={{ fontSize: "12px" }}>
+                  Ambulance · {ambulance.call_sign}
+                </strong>
+                <span className="pill pill-simulated">SIMULATED</span>
+              </div>
+              <div className="helper-text" style={{ marginTop: 0 }}>
+                {ambulance.status} ·{" "}
+                <strong>{Number(ambulance.route_progress_pct || 0).toFixed(0)}%</strong>{" "}
+                along OSRM route
+                {ambulance.route_destination_code
+                  ? ` → ${ambulance.route_destination_code}`
+                  : ""}
+                . Not live GPS.
+              </div>
+              <div className="inbox-actions">
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={
+                    advancingAmbulance || ambulance.status === "ARRIVED_SIMULATED"
+                  }
+                  onClick={onAdvanceAmbulance}
+                >
+                  {advancingAmbulance ? "Moving..." : "Advance Route"}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={ambulance.status === "ARRIVED_SIMULATED"}
+                  onClick={onToggleAutoMove}
+                >
+                  {autoMove ? "Pause Demo Move" : "Auto-Advance"}
+                </button>
+                {activeCase?.selected_hospital_code && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    disabled={updateLoading}
+                    onClick={onSendMaterialUpdate}
+                  >
+                    {updateLoading
+                      ? "Sending..."
+                      : `Update ${activeCase.selected_hospital_code}`}
+                  </button>
+                )}
+              </div>
+              {updateMessage && (
+                <div className="helper-text" style={{ color: "var(--live)", marginBottom: 0 }}>
+                  {updateMessage}
+                </div>
+              )}
+              {updateError && (
+                <div className="helper-text" style={{ color: "#e6aaaa", marginBottom: 0 }}>
+                  {updateError}
+                </div>
+              )}
+            </div>
+          )}
+
+          {crewEvents.length > 0 && (
+            <div className="confirm-box" style={{ borderColor: "rgba(196, 98, 98, 0.5)" }}>
+              <div className="row-top" style={{ marginBottom: "0.3rem" }}>
+                <strong style={{ fontSize: "12px", color: "#e6aaaa" }}>
+                  Crew Event · {crewEvents[0].event_type}
+                </strong>
+                <span className="pill pill-simulated">Crew Input</span>
+              </div>
+              <div className="helper-text" style={{ marginTop: 0 }}>
+                Bleeding: {crewEvents[0].bleeding_control} · Tourniquet:{" "}
+                {crewEvents[0].tourniquet} · BP:{" "}
+                {crewEvents[0].vitals?.systolic_bp ?? "Unknown"} · HR:{" "}
+                {crewEvents[0].vitals?.hr ?? "Unknown"} · SpO₂:{" "}
+                {crewEvents[0].vitals?.spo2 ?? "Unknown"} · AVPU:{" "}
+                {crewEvents[0].vitals?.avpu ?? "Unknown"}
+              </div>
+              {crewEvents[0].change_summary?.added_capabilities?.length > 0 && (
+                <div className="helper-text" style={{ margin: 0 }}>
+                  Added requirement:{" "}
+                  <span className="mono">
+                    {crewEvents[0].change_summary.added_capabilities.join(", ")}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
         </>
       )}
 

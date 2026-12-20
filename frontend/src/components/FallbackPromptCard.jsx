@@ -7,6 +7,12 @@ function triggerLabel(state) {
   if (state === "DECLINED_CAPABILITY") {
     return { text: "Declined — Capability", pill: "pill pill-excluded" };
   }
+  if (state === "HEAVY_BLEEDING_INELIGIBLE") {
+    return { text: "Heavy Bleeding — Ineligible", pill: "pill pill-excluded" };
+  }
+  if (state === "HEAVY_BLEEDING_IMPROVED") {
+    return { text: "Heavy Bleeding — Faster Option", pill: "pill pill-stale" };
+  }
   return { text: "No Reply — Timed Out", pill: "pill pill-unverified" };
 }
 

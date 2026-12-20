@@ -80,6 +80,15 @@ function makePickupIcon() {
   });
 }
 
+function makeAmbulanceIcon(callSign) {
+  return L.divIcon({
+    className: "hosp-icon-wrapper",
+    html: `<div class="amb-badge">${callSign}</div>`,
+    iconSize: [48, 20],
+    iconAnchor: [24, 10],
+  });
+}
+
 /**
  * Pick non-overlapping tooltip directions for Pickup, Plan A, and Plan B
  * based on their relative screen positions (lat = north/south, lon = east/west).
@@ -119,6 +128,7 @@ export default function MumbaiMap({
   ranking,
   selectedHospitalCode,
   onSelectHospital,
+  ambulance,
 }) {
   const [resetCounter, setResetCounter] = React.useState(0);
 
@@ -176,6 +186,19 @@ export default function MumbaiMap({
   );
 
   const pickupIcon = useMemo(() => makePickupIcon(), []);
+  const ambulanceIcon = useMemo(
+    () => (ambulance?.call_sign ? makeAmbulanceIcon(ambulance.call_sign) : null),
+    [ambulance?.call_sign]
+  );
+  const ambRoutePositions = useMemo(() => {
+    const g = ambulance?.route_geometry || [];
+    return g.length >= 2 ? g.map(([lon, lat]) => [lat, lon]) : [];
+  }, [ambulance?.route_geometry]);
+  const displayRoutePositions =
+    ambRoutePositions.length >= 2 &&
+    (!selectedHospitalCode || selectedHospitalCode === ambulance?.route_destination_code)
+      ? ambRoutePositions
+      : routePositions;
 
   return (
     <section className="map-panel">
@@ -245,10 +268,10 @@ export default function MumbaiMap({
         />
 
         {/* Selected OSRM route: dark casing underneath + prominent muted champagne-gold line */}
-        {routePositions.length >= 2 && (
+        {displayRoutePositions.length >= 2 && (
           <>
             <Polyline
-              positions={routePositions}
+              positions={displayRoutePositions}
               pathOptions={{
                 color: "#0e1013",
                 weight: 9,
@@ -258,7 +281,7 @@ export default function MumbaiMap({
               }}
             />
             <Polyline
-              positions={routePositions}
+              positions={displayRoutePositions}
               pathOptions={{
                 color: "#c8ad7f",
                 weight: 5,
@@ -269,6 +292,31 @@ export default function MumbaiMap({
             />
           </>
         )}
+
+        {ambulance &&
+          ambulanceIcon &&
+          Number.isFinite(Number(ambulance.current_lat)) &&
+          Number.isFinite(Number(ambulance.current_lon)) &&
+          ambRoutePositions.length >= 2 && (
+            <Marker
+              position={[Number(ambulance.current_lat), Number(ambulance.current_lon)]}
+              icon={ambulanceIcon}
+              zIndexOffset={950}
+            >
+              <Tooltip direction="top" offset={[0, -12]} className="hospital-marker-label">
+                {ambulance.call_sign} · {Number(ambulance.route_progress_pct || 0).toFixed(0)}% (SIMULATED)
+              </Tooltip>
+              <Popup>
+                <strong>{ambulance.call_sign} (SIMULATED)</strong>
+                <br />
+                Status: {ambulance.status}
+                <br />
+                Progress: {Number(ambulance.route_progress_pct || 0).toFixed(0)}% along OSRM route
+                <br />
+                <em>Not live GPS.</em>
+              </Popup>
+            </Marker>
+          )}
 
         {validPickup && (
           <Marker position={[pickupLat, pickupLon]} icon={pickupIcon} zIndexOffset={900}>

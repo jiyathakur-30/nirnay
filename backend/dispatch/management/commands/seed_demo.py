@@ -224,7 +224,13 @@ class Command(BaseCommand):
                 raise RuntimeError("DEMO_USER_PASSWORD must be set when DEBUG is False.")
             demo_password = "nirnay-local-demo-only"
 
-        def _ensure_user(username: str, role: str, hospital: Hospital | None = None, is_staff: bool = False):
+        def _ensure_user(
+            username: str,
+            role: str,
+            hospital: Hospital | None = None,
+            ambulance: Ambulance | None = None,
+            is_staff: bool = False,
+        ):
             user, created = user_model.objects.get_or_create(
                 username=username,
                 defaults={"is_staff": is_staff, "is_superuser": False},
@@ -234,12 +240,13 @@ class Command(BaseCommand):
                 user.save(update_fields=["password"])
             UserProfile.objects.update_or_create(
                 user=user,
-                defaults={"role": role, "hospital": hospital},
+                defaults={"role": role, "hospital": hospital, "ambulance": ambulance},
             )
             Token.objects.get_or_create(user=user)
 
+        amb_01 = Ambulance.objects.filter(call_sign="AMB-01").first()
         _ensure_user("dispatcher", UserProfile.Role.DISPATCHER)
         _ensure_user("admin", UserProfile.Role.ADMIN, is_staff=True)
-        _ensure_user("crew", UserProfile.Role.CREW)
+        _ensure_user("crew", UserProfile.Role.CREW, ambulance=amb_01)
         for code, hosp in hospitals.items():
             _ensure_user(f"hospital_{code}", UserProfile.Role.HOSPITAL, hospital=hosp)
