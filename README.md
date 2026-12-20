@@ -84,7 +84,7 @@ Optional local/configurable variables (defaults shown from [backend/config/setti
 Because preprocessed OSRM files (`data/osrm/`, `~157.5 MB`) are gitignored, build them once from a fresh clone using Docker (`ghcr.io/project-osrm/osrm-backend:v5.27.1`, MLD). Both scripts download `Bombay.osm.pbf` from BBBike, verify its documented MD5 (`0647ff75a526df9df6371e6719f3a739`), and run `osrm-extract`, `osrm-partition`, and `osrm-customize`:
 
 ```bash
-# macOS / Linux (bash)
+# macOS / Linux (bash) — untested on macOS/Linux; only build_osrm.ps1 was verified end to end
 bash scripts/build_osrm.sh
 ```
 
@@ -261,3 +261,9 @@ See [docs/spec_acceptance_checklist.md](docs/spec_acceptance_checklist.md) for t
 - `config/` — Versioned matching config (`default_v1.json`)
 - `data/` — Verified 12-hospital dataset (`data/osrm/` is gitignored)
 - `docs/` — Architecture, decision sheet, data provenance, runbook, checklist & screenshots
+
+---
+
+## License
+
+MIT. Map data and road network are © OpenStreetMap contributors under ODbL and are not covered by this license.
