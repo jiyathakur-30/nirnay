@@ -1,0 +1,70 @@
+{
+  "version": "default_v1",
+  "status": "PROTOTYPE_ASSUMPTIONS_NOT_CLINICALLY_VALIDATED",
+  "notes": "Versioned configuration pack aligned with docs/phase0_decisions.md (2026-12-20). All numerical parameters are configurable hackathon assumptions, not calibrated real-world probabilities or clinical standards.",
+  "freshness": {
+    "fresh_window_min": 30.0,
+    "stale_horizon_min": 180.0,
+    "decay_tau_min": 90.0,
+    "w_min": 0.2
+  },
+  "acceptance": {
+    "icu_scores": {
+      "Green": 0.90,
+      "Amber": 0.55,
+      "Red": 0.15,
+      "Unknown": 0.40
+    },
+    "resource_scores": {
+      "Available": 0.90,
+      "Unavailable": 0.10,
+      "Unknown": 0.40
+    },
+    "missing_readiness_score": 0.40,
+    "aggregation": "min",
+    "prior_laplace_alpha": 1.0,
+    "prior_laplace_beta": 2.0,
+    "cold_start_successes": 0,
+    "cold_start_trials": 0
+  },
+  "expected_time": {
+    "refusal_penalty_min": 8.0,
+    "switch_margin_min": 3.0
+  },
+  "corridor_preference": {
+    "enabled": true,
+    "max_overlap_ratio": 0.50,
+    "max_expected_time_delta_min": 2.0,
+    "grid_cell_precision_deg": 3,
+    "notes": "Soft P0 preference for Plan B (Phase 0 decision #12). Never overrides eligibility and never selects a candidate worse than max_expected_time_delta_min beyond the runner-up E[T]. Configurable, uncalibrated prototype assumption."
+  },
+  "workflow": {
+    "pre_alert_timeout_sec": 60,
+    "material_update_rate_limit_sec": 60,
+    "require_unverified_plan_a_ack": true
+  },
+  "conditions": {
+    "trauma": {
+      "required_static_capabilities": [
+        "emergency_dept",
+        "trauma_surgery",
+        "blood_bank",
+        "operation_theatre"
+      ],
+      "required_readiness_resources": [
+        "specialist"
+      ],
+      "include_icu_readiness": true
+    }
+  },
+  "event_escalations": {
+    "heavy_bleeding": {
+      "description": "Proposed demo escalation rule (not a clinically validated protocol, Spec §10). Adds ICU static capability and ensures ICU readiness is included in weakest-link p_reported.",
+      "add_static_capabilities": [
+        "icu"
+      ],
+      "add_readiness_resources": [],
+      "include_icu_readiness": true
+    }
+  }
+}
