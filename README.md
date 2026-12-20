@@ -2,22 +2,195 @@
 
 > *“Nearest nahi, ready hospital.”*
 
-NIRNAY is a dispatcher-centred ambulance destination decision-support hackathon prototype for Mumbai (12 verified hospitals).
+NIRNAY is a dispatcher-centred ambulance destination decision-support hackathon prototype for Mumbai (**12 manually verified hospitals**). It separates static clinical capabilities from dynamic operational readiness, uses a self-hosted OSRM road graph for static ETA estimates, keeps Plan A/B selection explainable and human-controlled, and preserves an application-level append-only audit trail.
+
+---
 
 ## Data & Safety Notice
-- **Hospital names & locations:** real only after manual verification with recorded source and date (stored under `data/`).
-- **Road network & ETAs:** derived from a self-hosted OSRM instance using a cropped Mumbai OpenStreetMap extract (static network estimates, no live traffic).
-- **Capabilities, readiness, acceptance history, responses, cases & ambulance movement:** **SIMULATED** for demonstration purposes.
-- **Not a clinically validated medical system.** The dispatcher retains final destination authority; no automatic Plan B contact or destination switching.
+
+- **Hospital names & locations:** manually verified from OpenStreetMap and cross-checked with Wikipedia/Wikidata on `2026-12-20` ([data_sources.md](docs/data_sources.md), [data/hospitals.json](data/hospitals.json)).
+- **Road network & ETAs:** computed by a self-hosted OSRM instance (`v5.27.1`, MLD) over a BBBike `Bombay` OpenStreetMap extract. **Attribution:** `© OpenStreetMap contributors` ([ODbL](https://www.openstreetmap.org/copyright)). These are static free-flow estimates — **no live traffic**, weather, or waterlogging feeds.
+- **Capabilities, readiness, priors, responses, cases, vitals & ambulance movement:** strictly **`SIMULATED`** for hackathon demonstration.
+- **Not a clinically validated medical system.** No AI/ML predictions, no live GPS, no automatic Plan B contact or destination switching, and no claim of DPDP compliance or production readiness. The dispatcher retains final destination authority; crew clinical judgement is never blocked.
+
+---
+
+## Architecture & Technology Stack
+
+See [docs/architecture.md](docs/architecture.md) for the full Mermaid component diagram and layer boundaries.
+
+| Layer | Stack | Role |
+|---|---|---|
+| **Frontend** | React 18 + Vite + Leaflet (`frontend/`) | Dispatcher console, hospital inbox/readiness portal, crew heavy-bleeding view; **`2.5 s` REST polling** (no WebSockets) |
+| **Backend API** | Django 5.2 + DRF (`backend/`) | Token auth, object-level RBAC, idempotency keys, lazy `60 s` pre-alert expiry (`NO_REPLY`), append-only audit log, feedback flags, advisory soft-hold |
+| **Decision Core** | Pure Python stdlib (`matching/`) | Deterministic capability filter, freshness decay, weakest-link `p_reported`, Laplace `p_prior`, `E[T]`, Plan A/B, soft corridor preference, 3-min switch margin, `heavy_bleeding` ICU rule |
+| **Database** | PostgreSQL 16 (`127.0.0.1:5434`, plain `lat`/`lon`, **no PostGIS**) | Persistent workflow records, readiness history, snapshots, audit events |
+| **Routing** | Self-hosted OSRM `v5.27.1` MLD (`127.0.0.1:5000`) | Mumbai road ETA & route geometry; outage returns explicit `503 OSRM_UNAVAILABLE` |
+| **Evaluation** | Django-free harness (`sim/`) | Reproducible comparison of B1–B3 vs NIRNAY across 40 seeded scenarios & 480 cached OSRM routes |
+
+No PostGIS, Celery, Redis, or WebSockets are used.
+
+---
+
+## Prerequisites & Local Setup
+
+- **Python 3.12** with virtual environment at `D:\nirnay\.venv`
+- **Node.js 20+** and `npm`
+- **Docker Desktop** with Compose v2 (OSRM preprocessed files live under gitignored `data/osrm/`)
+
+### 1. Environment variables
+
+Copy `.env.example` to `.env` (gitignored) and set a local PostgreSQL password:
+
+```env
+POSTGRES_DB=nirnay
+POSTGRES_USER=nirnay
+POSTGRES_PASSWORD=change_me_local_dev_only
+POSTGRES_HOST=127.0.0.1
+POSTGRES_PORT=5434
+OSRM_BASE_URL=http://127.0.0.1:5000
+```
+
+Optional local/configurable variables (defaults shown from [backend/config/settings.py](backend/config/settings.py)):
+- `DJANGO_SECRET_KEY` (override outside local dev)
+- `DJANGO_DEBUG` (default `true` for local dev)
+- `DEMO_USER_PASSWORD` (required when `DJANGO_DEBUG=false`; when `true` and unset, `seed_demo` uses local-only default `nirnay-local-demo-only`)
+- `OSRM_TIMEOUT_SECONDS` (default `5.0`)
+- `CAPACITY_FLAG_THRESHOLD` (default `2`), `CAPACITY_FLAG_WINDOW_MINUTES` (default `30`), `SOFT_HOLD_ADVISORY_THRESHOLD` (default `1`)
+
+### 2. Start PostgreSQL & OSRM
+
+```powershell
+Set-Location D:\nirnay
+docker compose up -d
+```
+
+NIRNAY binds PostgreSQL to `127.0.0.1:5434` and OSRM to `127.0.0.1:5000` to avoid conflicts with other local services.
+
+### 3. Migrate & seed (or cleanly reset demo data)
+
+```powershell
+Set-Location D:\nirnay\backend
+& D:\nirnay\.venv\Scripts\python.exe manage.py migrate
+
+# Idempotent seed (safe to run repeatedly; never deletes data)
+& D:\nirnay\.venv\Scripts\python.exe manage.py seed_demo
+
+# Explicit reset of ONLY NIRNAY demo workflow records + re-seed
+& D:\nirnay\.venv\Scripts\python.exe manage.py reset_demo --confirm-reset-demo
+```
+
+See [docs/demo_runbook.md](docs/demo_runbook.md) for the exact list of tables cleared and restored by `reset_demo`.
+
+### 4. Run backend & frontend
+
+```powershell
+# Terminal 1 — Django REST API (http://127.0.0.1:8000)
+Set-Location D:\nirnay\backend
+& D:\nirnay\.venv\Scripts\python.exe manage.py runserver 127.0.0.1:8000
+
+# Terminal 2 — React + Vite UI (http://127.0.0.1:5173, proxies /api -> 8000)
+Set-Location D:\nirnay\frontend
+npm run dev -- --host 127.0.0.1 --port 5173
+```
+
+---
+
+## Demo Accounts (Local-Only)
+
+| Username | Role | Scope |
+|---|---|---|
+| `dispatcher` | `DISPATCHER` | All cases, ranking, Plan A confirm, fallback decision, simulated ambulance advance, alerts |
+| `hospital_H01` .. `hospital_H12` | `HOSPITAL` | **Own hospital only** — pre-alert inbox (`Accept` / `Decline – Capacity` / `Decline – Capability`) & readiness self-update |
+| `crew` | `CREW` | Assigned `AMB-01` — structured `HEAVY_BLEEDING` & clinical diversion events |
+| `admin` | `ADMIN` | All demo records, audit timeline, Django admin |
+
+Never hardcode credentials in frontend source. Passwords are read from `DEMO_USER_PASSWORD` (or the local-only dev fallback when `DJANGO_DEBUG=true`).
+
+---
+
+## API Overview (`/api/`)
+
+All endpoints except `auth/login/` require `Authorization: Token <token>` (or session auth) and enforce role + object-level permissions.
+
+| Group | Key Endpoints |
+|---|---|
+| **Auth** | `POST auth/login/` · `POST auth/logout/` · `GET auth/me/` |
+| **Config & Reference** | `GET config/version/` · `GET hospitals/` · `GET hospitals/<code>/` · `GET ambulances/` |
+| **Cases & Ranking** | `POST cases/` · `GET cases/<case_id>/` · `POST cases/<case_id>/rank/` · `GET cases/<case_id>/ranked-hospitals/` · `GET cases/<case_id>/audit/` |
+| **Pre-Alerts & Fallback** | `POST cases/<case_id>/confirm-plan-a/` · `GET cases/<case_id>/pre-alerts/` · `POST pre-alerts/<id>/respond/` · `GET cases/<case_id>/fallback/` · `POST cases/<case_id>/fallback/prepare/` · `POST fallback/<id>/decide/` · `GET dispatch/alerts/` |
+| **Crew & Movement** | `GET crew/active-case/` · `GET/POST cases/<case_id>/crew-events/` · `POST cases/<case_id>/material-update/` · `GET cases/<case_id>/ambulance/` · `POST cases/<case_id>/ambulance/advance/` |
+| **Hospital Portal & Flags** | `GET hospital/inbox/` · `GET/POST hospital/readiness/` · `GET dispatch/readiness-overview/` · `GET hospitals/<code>/feedback-flags/` · `POST feedback-flags/<id>/resolve/` · `GET hospitals/<code>/reliability/` |
+
+---
+
+## Demo Workflow & Screenshots
+
+Follow the complete 10-step script in [docs/demo_runbook.md](docs/demo_runbook.md) (login & intake, ranking & exclusions, Plan A accept, capacity decline & approved Plan B fallback, crew heavy-bleeding event with `Unknown` vitals, event re-ranking, simulated ambulance movement, hospital readiness self-update, `VERIFY_GREEN_CAPACITY` flag & advisory soft-hold, audit timeline & evaluation report).
+
+Actual UI screenshots captured from `http://127.0.0.1:5173` (`1440×900`, real backend + Postgres + OSRM):
+
+| Screen | Capture |
+|---|---|
+| Sign-In (`SIMULATED DATA` notice) | ![Login screen](docs/screenshots/01_login.png) |
+| Dispatcher Console — Ranked Map, Plan A/B & Exclusions | ![Dispatcher ranked view](docs/screenshots/02_dispatcher_ranked.png) |
+| Dispatcher Console — Active Plan A Pre-Alert & Simulated `AMB-01` Controls | ![Active pre-alert view](docs/screenshots/03_dispatcher_prealert_active.png) |
+| Hospital Portal (`hospital_H01`) — Own Inbox & Readiness Self-Update | ![Hospital portal](docs/screenshots/04_hospital_inbox_readiness.png) |
+| Crew View (`AMB-01`) — Manual Heavy-Bleeding Event (`Unknown`-safe vitals) | ![Crew view](docs/screenshots/05_crew_heavy_bleeding.png) |
+
+---
+
+## Evaluation Summary (`SIMULATED`, Phase 7)
+
+Full report: [sim/results/evaluation_report.md](sim/results/evaluation_report.md) (`seed = 20261220`, **40 seeded Mumbai scenarios**, `12` heavy-bleeding escalations, `default_v1` `a1b53280a886`, penalty `8.0 min`, 480 cached real OSRM routes).
+
+| Method | Median (min) | P90 (min) | Non-capable 1st dispatch | Redirects / case | Top-1 stability (`±30%` ETA) |
+|---|---:|---:|---:|---:|---:|
+| **B1** (road distance) | 22.16 | 75.10 | 25.0% | 2.450 | 100.0% |
+| **B2** (OSRM ETA) | 21.99 | 75.10 | 25.0% | 2.375 | 75.0% |
+| **B3** (capable ETA-only) | 19.37 | 68.41 | 5.0% | 2.000 | 75.0% |
+| **NIRNAY** (`default_v1`) | **15.02** | **60.41** | **2.5%** | **1.625** | **82.5%** |
+
+Head-to-head vs **B3**: `12` wins, `23` ties, **`5` losses** (`S14 +8.00 m`, `S27 +8.00 m`, `S28 +8.00 m`, `S18 +1.75 m`, `S09 +0.57 m`).
+*Disclosure:* 40 synthetic scenarios illustrate prototype behavior and failure modes — **not** statistically conclusive, and **not** a claim of real-world time savings or mortality reduction.
+
+---
+
+## Test Summary (Latest Verified Run)
+
+- `pytest matching/tests sim/tests -v` → **`32 passed`** (`0.90 s`)
+- `manage.py check` & `manage.py makemigrations --check --dry-run` → **`0 issues / No changes detected`**
+- `manage.py test dispatch -v 2` → **`27 tests passed`** (`25` Phases 2–8 + `2` Phase 9 `reset_demo` tests)
+- `frontend`: `npm run build` → **succeeded** (`5.47 s`)
+- End-to-end live verification (`DEMO1` & `DEMO2`, real Postgres + real OSRM) → **both runs passed identically** (`Plan A H01`, `Plan B H02`, excluded `H03`/`H05`, `H04` stale kept eligible, `VERIFY_GREEN_CAPACITY` flag, `NO_REPLY` timeout isolation, `Unknown` vitals, `503` OSRM outage error)
+
+See [docs/spec_acceptance_checklist.md](docs/spec_acceptance_checklist.md) for the complete Spec §19 matrix.
+
+---
+
+## Data Provenance & Attribution
+
+- Map tiles & road network: `© OpenStreetMap contributors` ([ODbL](https://www.openstreetmap.org/copyright)).
+- OSM extract: BBBike `Bombay.osm.pbf` (`26,776,086` bytes, MD5 `0647ff75a526df9df6371e6719f3a739`, downloaded `2026-12-20`, OSM timestamp `2026-12-19T00:00:00Z`).
+- 12 verified Mumbai hospitals: 12/12 inside `Bombay.poly`, 12/12 snapped in OSRM (`max 113.14 m` at `H01` KEM). Notable corrections (`H09` OSM name mismatch, `H10` building polygon vs blood bank) are documented in [docs/data_sources.md](docs/data_sources.md).
+
+---
+
+## Limitations & Future Scope
+
+- **No real-time feeds:** No live traffic, weather/monsoon waterlogging, live GPS, or hospital HIS/bed-management integration.
+- **Uncalibrated parameters:** All weights, decay constants, penalty (`8 min`), switch margin (`3 min`), readiness mappings, and `heavy_bleeding` escalation rules in [config/default_v1.json](config/default_v1.json) are configurable prototype assumptions ([docs/phase0_decisions.md](docs/phase0_decisions.md)).
+- **Pre-pilot governance gates:** Real patient data ingestion requires configurable retention, legal/DPDP review, TLS/production secret management, hospital MOUs, clinical governance, and empirical calibration on historical dispatch records.
+- **Future scope (P2):** Additional deterioration scenarios, multi-corridor calibration with empirical Mumbai travel times, external push notifications, and clinician-reviewed capability profiles.
+
+---
 
 ## Repository Layout
-- `matching/` — Pure Python deterministic matching module (no Django, DB, or wall-clock I/O).
-- `backend/` — Django + Django REST Framework API.
-- `frontend/` — React + Vite + Leaflet UI.
-- `sim/` — Independent evaluation & simulation harness (Phase 7).
-- `config/` — Versioned JSON configuration packs.
-- `data/` — Verified hospital dataset and helper scripts (`data/osrm/` is gitignored).
-- `docs/` — Phase 0 decision sheet and provenance notes.
 
-## Current Phase
-**Phase 0 — Foundations and de-risking** (in progress).
+- `matching/` — Pure-Python deterministic hospital matching engine & unit tests
+- `backend/` — Django + DRF API, models, migrations, `seed_demo`, `reset_demo`, & tests
+- `frontend/` — React + Vite + Leaflet UI (`dispatcher`, `hospital`, `crew`)
+- `sim/` — Independent Phase 7 simulation harness, cached OSRM ETAs & reports
+- `config/` — Versioned matching config (`default_v1.json`)
+- `data/` — Verified 12-hospital dataset (`data/osrm/` is gitignored)
+- `docs/` — Architecture, decision sheet, data provenance, runbook, checklist & screenshots

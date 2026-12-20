@@ -8,7 +8,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.authtoken.models import Token
@@ -1240,3 +1240,114 @@ class Phase8ReadinessRealismTests(TestCase):
             hospital=h01_obj, flag_type=ReadinessFeedbackFlag.FlagType.VERIFY_GREEN_CAPACITY
         )
         self.assertEqual(flag.evidence["recent_capacity_declines"], 2)
+
+
+class Phase9ResetDemoTests(TestCase):
+    """Verify safe guarded reset_demo command and baseline restoration."""
+
+    def setUp(self):
+        with patch.dict("os.environ", {"DEMO_USER_PASSWORD": "test-only-demo-password"}):
+            call_command("seed_demo", stdout=io.StringIO())
+        user_model = get_user_model()
+        self.dispatcher = user_model.objects.get(username="dispatcher")
+        self.dispatcher_token = Token.objects.get(user=self.dispatcher).key
+
+    def _client(self, token: str) -> APIClient:
+        c = APIClient()
+        c.credentials(HTTP_AUTHORIZATION=f"Token {token}")
+        return c
+
+    def test_reset_demo_refuses_without_confirm_flag(self):
+        disp = self._client(self.dispatcher_token)
+        res = disp.post(
+            "/api/cases/",
+            {
+                "case_id": "CASE-P9-KEEP",
+                "pickup_lat": 19.0176,
+                "pickup_lon": 72.8428,
+                "age_band": "30-45",
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, 201)
+
+        with self.assertRaises(CommandError):
+            call_command("reset_demo", stdout=io.StringIO())
+
+        self.assertTrue(EmergencyCase.objects.filter(case_id="CASE-P9-KEEP").exists())
+
+    def test_reset_demo_clears_workflow_and_restores_clean_baseline(self):
+        disp = self._client(self.dispatcher_token)
+        res = disp.post(
+            "/api/cases/",
+            {
+                "case_id": "CASE-P9-WIPE",
+                "pickup_lat": 19.0176,
+                "pickup_lon": 72.8428,
+                "age_band": "30-45",
+                "ambulance_call_sign": "AMB-01",
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, 201)
+        with patch.object(
+            OSRMClient,
+            "fetch_routes_for_hospitals",
+            side_effect=lambda origin_lat, origin_lon, hospitals: _fake_routes_for_hospitals(
+                origin_lat, origin_lon, hospitals
+            ),
+        ):
+            r = disp.post("/api/cases/CASE-P9-WIPE/rank/", {}, format="json")
+        self.assertEqual(r.status_code, 201)
+        c = disp.post("/api/cases/CASE-P9-WIPE/confirm-plan-a/", {}, format="json")
+        self.assertEqual(c.status_code, 201)
+
+        # Mutate ambulance route state and readiness count
+        amb = Ambulance.objects.get(call_sign="AMB-01")
+        amb.route_geometry = [[72.84, 19.01], [72.85, 19.02]]
+        amb.route_progress_pct = 45.0
+        amb.status = "EN_ROUTE"
+        amb.save()
+        h01 = Hospital.objects.get(code="H01")
+        ReadinessReport.objects.create(
+            hospital=h01,
+            icu_status="Red",
+            specialist_status="Unavailable",
+            updated_by="hospital_H01",
+            simulated=True,
+        )
+        ReadinessFeedbackFlag.objects.create(
+            hospital=h01,
+            flag_type=ReadinessFeedbackFlag.FlagType.VERIFY_GREEN_CAPACITY,
+            reason="Test flag",
+        )
+
+        # Run guarded reset
+        with patch.dict("os.environ", {"DEMO_USER_PASSWORD": "test-only-demo-password"}):
+            call_command("reset_demo", confirm_reset_demo=True, stdout=io.StringIO())
+
+        self.assertEqual(EmergencyCase.objects.count(), 0)
+        self.assertEqual(RankingSnapshot.objects.count(), 0)
+        self.assertEqual(PreAlert.objects.count(), 0)
+        self.assertEqual(DispatchDecision.objects.count(), 0)
+        self.assertEqual(FallbackProposal.objects.count(), 0)
+        self.assertEqual(CrewEvent.objects.count(), 0)
+        self.assertEqual(HospitalReliabilityOutcome.objects.count(), 0)
+        self.assertEqual(ReadinessFeedbackFlag.objects.count(), 0)
+
+        self.assertEqual(Hospital.objects.count(), 12)
+        self.assertEqual(HospitalCapability.objects.count(), 60)
+        self.assertEqual(ReadinessReport.objects.count(), 11)
+        self.assertEqual(ConfigVersion.objects.filter(is_active=True).count(), 1)
+        self.assertEqual(AuditEvent.objects.count(), 1)
+
+        amb.refresh_from_db()
+        self.assertEqual(amb.status, "IDLE")
+        self.assertEqual(amb.route_geometry, [])
+        self.assertEqual(amb.route_progress_pct, 0.0)
+        self.assertIsNone(amb.route_destination)
+
+        # Instance-level append-only guard must remain intact
+        event = AuditEvent.objects.first()
+        with self.assertRaises(PermissionError):
+            event.delete()
