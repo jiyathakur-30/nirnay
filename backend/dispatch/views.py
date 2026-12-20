@@ -10,7 +10,15 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from dispatch.models import Ambulance, AuditEvent, EmergencyCase, Hospital, PreAlert, RankingSnapshot
+from dispatch.models import (
+    Ambulance,
+    AuditEvent,
+    EmergencyCase,
+    FallbackProposal,
+    Hospital,
+    PreAlert,
+    RankingSnapshot,
+)
 from dispatch.osrm import OSRMUnavailableError
 from dispatch.permissions import (
     CanAccessCase,
@@ -25,6 +33,8 @@ from dispatch.serializers import (
     CaseDetailSerializer,
     ConfigVersionSerializer,
     ConfirmPlanASerializer,
+    FallbackDecisionSerializer,
+    FallbackProposalSerializer,
     HospitalDetailSerializer,
     PreAlertRespondSerializer,
     PreAlertSerializer,
@@ -34,8 +44,10 @@ from dispatch.services import (
     ActiveConfigMissingError,
     PreAlertWorkflowError,
     confirm_plan_a,
+    decide_fallback_proposal,
     expire_overdue_pre_alerts,
     get_active_config_version,
+    prepare_fallback_for_case,
     respond_to_pre_alert,
     run_case_ranking,
 )
@@ -423,9 +435,89 @@ class DispatchAlertsView(APIView):
                     "HOSPITAL_DECLINED_CAPACITY",
                     "HOSPITAL_DECLINED_CAPABILITY",
                     "PRE_ALERT_TIMED_OUT_NO_REPLY",
+                    "PLAN_B_PROPOSED",
+                    "FALLBACK_APPROVED",
+                    "FALLBACK_REJECTED",
+                    "DESTINATION_CHANGED",
+                    "PRE_ALERT_SUPERSEDED",
                 ]
             )
             .select_related("case")
             .order_by("-timestamp", "-id")[:25]
         )
         return Response({"alerts": AuditEventSerializer(recent, many=True).data})
+
+
+class CaseFallbackListView(APIView):
+    """GET /api/cases/{case_id}/fallback/ — list fallback proposals for a case."""
+
+    permission_classes = [IsAuthenticated, IsDispatcherOrAdmin]
+
+    def get(self, request, case_id: str):
+        case = get_object_or_404(EmergencyCase, case_id=case_id)
+        expire_overdue_pre_alerts(case=case)
+        proposals = (
+            FallbackProposal.objects.filter(case=case)
+            .select_related(
+                "case",
+                "previous_hospital",
+                "proposed_hospital",
+                "decided_by",
+                "resulting_pre_alert",
+            )
+            .order_by("-created_at", "-id")
+        )
+        return Response(FallbackProposalSerializer(proposals, many=True).data)
+
+
+class CaseFallbackPrepareView(APIView):
+    """POST /api/cases/{case_id}/fallback/prepare/ — idempotent retry to build proposal."""
+
+    permission_classes = [IsAuthenticated, IsDispatcherOrAdmin]
+
+    def post(self, request, case_id: str):
+        case = get_object_or_404(EmergencyCase, case_id=case_id)
+        try:
+            proposal = prepare_fallback_for_case(case=case, actor=request.user)
+        except OSRMUnavailableError as exc:
+            return Response(
+                {
+                    "error_code": "OSRM_UNAVAILABLE",
+                    "detail": f"Routing unavailable; fallback ranking not fabricated. ({exc})",
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        except PreAlertWorkflowError as exc:
+            return Response(
+                {"error_code": exc.code, "detail": exc.message},
+                status=exc.http_status,
+            )
+        return Response(FallbackProposalSerializer(proposal).data)
+
+
+class FallbackDecideView(APIView):
+    """POST /api/fallback/{proposal_id}/decide/ — explicit dispatcher Approve / Reject."""
+
+    permission_classes = [IsAuthenticated, IsDispatcherOrAdmin]
+
+    def post(self, request, proposal_id: int):
+        serializer = FallbackDecisionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        idem_key = _extract_idempotency_key(request)
+        try:
+            proposal, created = decide_fallback_proposal(
+                proposal_id=proposal_id,
+                actor=request.user,
+                decision=serializer.validated_data["decision"],
+                reason=serializer.validated_data.get("reason", ""),
+                acknowledge_unverified=serializer.validated_data["acknowledge_unverified"],
+                idempotency_key=idem_key,
+            )
+        except PreAlertWorkflowError as exc:
+            return Response(
+                {"error_code": exc.code, "detail": exc.message},
+                status=exc.http_status,
+            )
+        data = FallbackProposalSerializer(proposal).data
+        data["idempotent_replay"] = not created
+        return Response(data, status=status.HTTP_200_OK)

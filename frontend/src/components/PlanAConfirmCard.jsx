@@ -45,6 +45,7 @@ export default function PlanAConfirmCard({
   activeCase,
   ranking,
   preAlert,
+  previousPreAlerts = [],
   onConfirmPlanA,
   confirmLoading,
   confirmError,
@@ -60,15 +61,16 @@ export default function PlanAConfirmCard({
     setAckUnverified(false);
   }, [activeCase?.case_id, planA?.hospital_code]);
 
-  if (!activeCase || !planA) return null;
+  if (!activeCase || (!planA && !preAlert)) return null;
 
   if (preAlert) {
     const meta = statusMeta(preAlert.response_state);
+    const activeDest = activeCase.selected_hospital_code || preAlert.hospital_code;
     return (
       <div className="confirm-box">
         <div className="row-top" style={{ marginBottom: "0.35rem" }}>
           <strong style={{ fontSize: "12px", color: "var(--gold)" }}>
-            Plan A Pre-Alert · {preAlert.hospital_code}
+            Active Destination · {activeDest} ({preAlert.plan_role})
           </strong>
           <span className={meta.pill}>{meta.label}</span>
         </div>
@@ -76,7 +78,7 @@ export default function PlanAConfirmCard({
         <div className={meta.banner} style={{ marginBottom: "0.45rem" }}>
           {preAlert.response_state === "PENDING" && (
             <>
-              Sent to <strong>{preAlert.hospital_short_name}</strong>.{" "}
+              Pre-alert sent to <strong>{preAlert.hospital_short_name}</strong>.{" "}
               {remainingSec !== null ? (
                 <span className="mono">{remainingSec}s remaining</span>
               ) : null}
@@ -92,13 +94,15 @@ export default function PlanAConfirmCard({
           {preAlert.response_state === "DECLINED_CAPACITY" && (
             <>
               <strong>{preAlert.hospital_short_name}</strong> declined for
-              capacity. Destination unchanged until dispatcher decides.
+              capacity. Destination unchanged until dispatcher approves a
+              change.
             </>
           )}
           {preAlert.response_state === "DECLINED_CAPABILITY" && (
             <>
               <strong>{preAlert.hospital_short_name}</strong> declined for
-              capability. Destination unchanged until dispatcher decides.
+              capability. Destination unchanged until dispatcher approves a
+              change.
             </>
           )}
           {preAlert.response_state === "NO_REPLY" && (
@@ -116,7 +120,7 @@ export default function PlanAConfirmCard({
         </div>
 
         <div className="helper-text" style={{ margin: 0 }}>
-          Ambulance not held waiting. No automatic Plan B contact.
+          Ambulance not held waiting. No automatic switching.
         </div>
 
         <details className="details-block">
@@ -152,6 +156,23 @@ export default function PlanAConfirmCard({
             </span>
           </div>
         </details>
+
+        {previousPreAlerts.length > 0 && (
+          <details className="details-block">
+            <summary>Previous alerts ({previousPreAlerts.length})</summary>
+            <div className="audit-mini" style={{ marginTop: "0.35rem" }}>
+              {previousPreAlerts.map((prev) => (
+                <div className="audit-entry" key={prev.id}>
+                  <span className="mono">
+                    {prev.plan_role} · {prev.hospital_code} ·{" "}
+                    {prev.response_state}
+                  </span>
+                  <span>Superseded</span>
+                </div>
+              ))}
+            </div>
+          </details>
+        )}
       </div>
     );
   }
@@ -212,7 +233,9 @@ export default function PlanAConfirmCard({
         disabled={confirmLoading || (isUnverified && !ackUnverified)}
         onClick={() => onConfirmPlanA(ackUnverified)}
       >
-        {confirmLoading ? "Sending pre-alert..." : `Confirm Plan A (${planA.hospital_code})`}
+        {confirmLoading
+          ? "Sending pre-alert..."
+          : `Confirm Plan A (${planA.hospital_code})`}
       </button>
     </div>
   );

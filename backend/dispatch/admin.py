@@ -7,6 +7,7 @@ from dispatch.models import (
     DispatchCandidate,
     DispatchDecision,
     EmergencyCase,
+    FallbackProposal,
     Hospital,
     HospitalCapability,
     PreAlert,
@@ -39,3 +40,4 @@ admin.site.register(RankingSnapshot)
 admin.site.register(DispatchCandidate)
 admin.site.register(PreAlert)
 admin.site.register(DispatchDecision)
+admin.site.register(FallbackProposal)

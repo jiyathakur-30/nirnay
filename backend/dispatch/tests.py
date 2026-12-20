@@ -20,6 +20,7 @@ from dispatch.models import (
     ConfigVersion,
     DispatchDecision,
     EmergencyCase,
+    FallbackProposal,
     Hospital,
     HospitalCapability,
     PreAlert,
@@ -559,3 +560,218 @@ class Phase4PreAlertLoopTests(TestCase):
         feed = disp.get("/api/dispatch/alerts/")
         self.assertEqual(feed.status_code, 200)
         self.assertTrue(any(e["event_type"] == "PRE_ALERT_TIMED_OUT_NO_REPLY" for e in feed.data["alerts"]))
+
+
+class Phase5FallbackWorkflowTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        with patch.dict("os.environ", {"DEMO_USER_PASSWORD": "test-only-demo-password"}):
+            call_command("seed_demo", stdout=io.StringIO())
+        user_model = get_user_model()
+        cls.dispatcher = user_model.objects.get(username="dispatcher")
+        cls.h01_user = user_model.objects.get(username="hospital_H01")
+        cls.h02_user = user_model.objects.get(username="hospital_H02")
+        cls.disp_token = Token.objects.get(user=cls.dispatcher).key
+        cls.h01_token = Token.objects.get(user=cls.h01_user).key
+        cls.h02_token = Token.objects.get(user=cls.h02_user).key
+
+    def _client(self, token: str | None = None) -> APIClient:
+        c = APIClient()
+        if token:
+            c.credentials(HTTP_AUTHORIZATION=f"Token {token}")
+        return c
+
+    def _setup_sent_plan_a(self, case_id: str):
+        amb = Ambulance.objects.get(call_sign="AMB-01")
+        amb.status = "EN_ROUTE"
+        amb.save(update_fields=["status"])
+
+        disp = self._client(self.disp_token)
+        disp.post(
+            "/api/cases/",
+            {
+                "case_id": case_id,
+                "pickup_lat": 19.0176,
+                "pickup_lon": 72.8428,
+                "condition": "trauma",
+                "age_band": "18-39",
+                "severity": "high",
+                "structured_vitals": {"hr": 120, "spo2": 93},
+                "ambulance_call_sign": "AMB-01",
+            },
+            format="json",
+        )
+        with patch(
+            "dispatch.osrm.OSRMClient.fetch_routes_for_hospitals",
+            side_effect=lambda origin_lat, origin_lon, hospitals: _fake_routes_for_hospitals(
+                origin_lat, origin_lon, hospitals
+            ),
+        ):
+            r_rank = disp.post(f"/api/cases/{case_id}/rank/", {}, format="json")
+        self.assertEqual(r_rank.data["plan_a"]["hospital_code"], "H01")
+        pa = disp.post(f"/api/cases/{case_id}/confirm-plan-a/", {}, format="json").data
+        return disp, pa
+
+    @patch(
+        "dispatch.osrm.OSRMClient.fetch_routes_for_hospitals",
+        side_effect=lambda origin_lat, origin_lon, hospitals: _fake_routes_for_hospitals(
+            origin_lat, origin_lon, hospitals
+        ),
+    )
+    def test_capacity_decline_proposals_approval_supersession_and_plan_b_inbox(self, _mock_osrm):
+        disp, pa = self._setup_sent_plan_a("CASE-P5-CAP")
+        h01 = self._client(self.h01_token)
+        h02 = self._client(self.h02_token)
+
+        # Capacity decline triggers Plan B proposal WITHOUT contacting Plan B or switching destination
+        resp = h01.post(
+            f"/api/pre-alerts/{pa['id']}/respond/",
+            {"action": "DECLINE", "reason": "CAPACITY"},
+            format="json",
+        )
+        self.assertEqual(resp.status_code, 200)
+
+        proposals = disp.get("/api/cases/CASE-P5-CAP/fallback/").data
+        self.assertEqual(len(proposals), 1)
+        prop = proposals[0]
+        self.assertEqual(prop["status"], "PENDING")
+        self.assertEqual(prop["trigger_state"], "DECLINED_CAPACITY")
+        self.assertEqual(prop["previous_hospital_code"], "H01")
+        self.assertEqual(prop["proposed_hospital_code"], "H02")
+        self.assertEqual(prop["change_summary"]["exclusion_reason_key"], "decline_capacity")
+
+        # Plan B NOT contacted yet; destination still H01; ambulance still EN_ROUTE
+        self.assertEqual(len(h02.get("/api/hospital/inbox/").data["pre_alerts"]), 0)
+        self.assertEqual(PreAlert.objects.filter(case__case_id="CASE-P5-CAP").count(), 1)
+        self.assertEqual(EmergencyCase.objects.get(case_id="CASE-P5-CAP").selected_hospital.code, "H01")
+        self.assertEqual(Ambulance.objects.get(call_sign="AMB-01").status, "EN_ROUTE")
+
+        # Hospital user cannot approve fallback (403); approval without reason rejected (400)
+        self.assertEqual(
+            h02.post(f"/api/fallback/{prop['id']}/decide/", {"decision": "APPROVE", "reason": "x"}, format="json").status_code,
+            403,
+        )
+        self.assertEqual(
+            disp.post(f"/api/fallback/{prop['id']}/decide/", {"decision": "APPROVE", "reason": ""}, format="json").status_code,
+            400,
+        )
+
+        # Approve with reason (idempotent)
+        app1 = disp.post(
+            f"/api/fallback/{prop['id']}/decide/",
+            {"decision": "APPROVE", "reason": "H01 capacity decline; switch to H02"},
+            format="json",
+            HTTP_IDEMPOTENCY_KEY="idem-fb-approve-1",
+        )
+        app2 = disp.post(
+            f"/api/fallback/{prop['id']}/decide/",
+            {"decision": "APPROVE", "reason": "H01 capacity decline; switch to H02"},
+            format="json",
+            HTTP_IDEMPOTENCY_KEY="idem-fb-approve-1",
+        )
+        self.assertEqual(app1.status_code, 200)
+        self.assertEqual(app1.data["status"], "APPROVED")
+        self.assertEqual(app2.status_code, 200)
+        self.assertTrue(app2.data["idempotent_replay"])
+
+        # Duplicate decision with new key rejected (409)
+        dup = disp.post(
+            f"/api/fallback/{prop['id']}/decide/",
+            {"decision": "REJECT", "reason": "Too late"},
+            format="json",
+        )
+        self.assertEqual(dup.status_code, 409)
+
+        # Exactly 1 new Plan B pre-alert created with minimum payload; Plan A superseded & preserved
+        alerts = list(PreAlert.objects.filter(case__case_id="CASE-P5-CAP").order_by("id"))
+        self.assertEqual(len(alerts), 2)
+        old_a, new_b = alerts
+        self.assertTrue(old_a.is_superseded)
+        self.assertEqual(old_a.response_state, "DECLINED_CAPACITY")
+        self.assertEqual(old_a.superseded_by_id, new_b.pk)
+        self.assertEqual(new_b.hospital.code, "H02")
+        self.assertEqual(new_b.plan_role, "Plan B")
+        self.assertEqual(set(new_b.payload.keys()), MINIMUM_PRE_ALERT_KEYS)
+
+        # Destination updated to H02; ambulance untouched; H02 inbox receives alert
+        self.assertEqual(EmergencyCase.objects.get(case_id="CASE-P5-CAP").selected_hospital.code, "H02")
+        self.assertEqual(Ambulance.objects.get(call_sign="AMB-01").status, "EN_ROUTE")
+        h02_inbox = h02.get("/api/hospital/inbox/").data["pre_alerts"]
+        self.assertEqual(len(h02_inbox), 1)
+        self.assertEqual(h02_inbox[0]["id"], new_b.pk)
+
+        # Plan B can reuse Phase 4 respond endpoint
+        acc = h02.post(f"/api/pre-alerts/{new_b.pk}/respond/", {"action": "ACCEPT"}, format="json")
+        self.assertEqual(acc.status_code, 200)
+        self.assertEqual(acc.data["response_state"], "ACCEPTED")
+
+        # Full audit chain intact
+        event_types = list(
+            AuditEvent.objects.filter(case__case_id="CASE-P5-CAP").values_list("event_type", flat=True)
+        )
+        for required in [
+            "HOSPITAL_DECLINED_CAPACITY",
+            "PLAN_B_PROPOSED",
+            "FALLBACK_APPROVED",
+            "DESTINATION_CHANGED",
+            "PRE_ALERT_SUPERSEDED",
+            "PRE_ALERT_CREATED",
+            "HOSPITAL_ACCEPTED",
+        ]:
+            self.assertIn(required, event_types)
+
+    @patch(
+        "dispatch.osrm.OSRMClient.fetch_routes_for_hospitals",
+        side_effect=lambda origin_lat, origin_lon, hospitals: _fake_routes_for_hospitals(
+            origin_lat, origin_lon, hospitals
+        ),
+    )
+    def test_capability_decline_and_rejection_preserve_destination(self, _mock_osrm):
+        disp, pa = self._setup_sent_plan_a("CASE-P5-CAPAB")
+        h01 = self._client(self.h01_token)
+        h02 = self._client(self.h02_token)
+
+        h01.post(
+            f"/api/pre-alerts/{pa['id']}/respond/",
+            {"action": "DECLINE", "reason": "CAPABILITY"},
+            format="json",
+        )
+        prop = disp.get("/api/cases/CASE-P5-CAPAB/fallback/").data[0]
+        self.assertEqual(prop["trigger_state"], "DECLINED_CAPABILITY")
+        self.assertEqual(prop["change_summary"]["exclusion_reason_key"], "decline_capability")
+
+        rej = disp.post(
+            f"/api/fallback/{prop['id']}/decide/",
+            {"decision": "REJECT", "reason": "Manual dispatcher override"},
+            format="json",
+        )
+        self.assertEqual(rej.status_code, 200)
+        self.assertEqual(rej.data["status"], "REJECTED")
+        self.assertEqual(EmergencyCase.objects.get(case_id="CASE-P5-CAPAB").selected_hospital.code, "H01")
+        self.assertEqual(PreAlert.objects.filter(case__case_id="CASE-P5-CAPAB").count(), 1)
+        self.assertEqual(len(h02.get("/api/hospital/inbox/").data["pre_alerts"]), 0)
+        self.assertTrue(
+            AuditEvent.objects.filter(case__case_id="CASE-P5-CAPAB", event_type="FALLBACK_REJECTED").exists()
+        )
+
+    @patch(
+        "dispatch.osrm.OSRMClient.fetch_routes_for_hospitals",
+        side_effect=lambda origin_lat, origin_lon, hospitals: _fake_routes_for_hospitals(
+            origin_lat, origin_lon, hospitals
+        ),
+    )
+    def test_no_reply_timeout_triggers_fallback_without_capacity_decline(self, _mock_osrm):
+        disp, pa = self._setup_sent_plan_a("CASE-P5-TIMEOUT")
+        h02 = self._client(self.h02_token)
+
+        expire_overdue_pre_alerts(now=timezone.now() + timedelta(seconds=61))
+        props = disp.get("/api/cases/CASE-P5-TIMEOUT/fallback/").data
+        self.assertEqual(len(props), 1)
+        prop = props[0]
+        self.assertEqual(prop["trigger_state"], "NO_REPLY")
+        self.assertEqual(prop["change_summary"]["exclusion_reason_key"], "no_reply_timeout")
+        self.assertFalse(prop["change_summary"]["classified_as_capacity_decline"])
+        self.assertEqual(prop["proposed_hospital_code"], "H02")
+        self.assertEqual(len(h02.get("/api/hospital/inbox/").data["pre_alerts"]), 0)
+        self.assertEqual(EmergencyCase.objects.get(case_id="CASE-P5-TIMEOUT").selected_hospital.code, "H01")
+        self.assertEqual(Ambulance.objects.get(call_sign="AMB-01").status, "EN_ROUTE")

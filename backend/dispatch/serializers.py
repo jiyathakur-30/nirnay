@@ -10,6 +10,7 @@ from dispatch.models import (
     ConfigVersion,
     DispatchCandidate,
     EmergencyCase,
+    FallbackProposal,
     Hospital,
     PreAlert,
     RankingSnapshot,
@@ -311,5 +312,60 @@ class PreAlertSerializer(serializers.ModelSerializer):
             "responded_by_username",
             "responded_at",
             "unverified_acknowledged",
+            "is_superseded",
+            "superseded_at",
+            "superseded_by_id",
             "simulated",
+        ]
+
+
+class FallbackDecisionSerializer(serializers.Serializer):
+    decision = serializers.CharField(max_length=16)
+    reason = serializers.CharField(max_length=240, required=False, allow_blank=True, default="")
+    acknowledge_unverified = serializers.BooleanField(required=False, default=False)
+
+
+class FallbackProposalSerializer(serializers.ModelSerializer):
+    case_id = serializers.CharField(source="case.case_id", read_only=True)
+    previous_hospital_code = serializers.CharField(source="previous_hospital.code", read_only=True)
+    previous_hospital_short_name = serializers.CharField(
+        source="previous_hospital.short_name", read_only=True
+    )
+    proposed_hospital_code = serializers.CharField(
+        source="proposed_hospital.code", read_only=True, default=None
+    )
+    proposed_hospital_short_name = serializers.CharField(
+        source="proposed_hospital.short_name", read_only=True, default=None
+    )
+    decided_by_username = serializers.CharField(
+        source="decided_by.username", read_only=True, default=None
+    )
+    resulting_pre_alert_id = serializers.IntegerField(
+        source="resulting_pre_alert.pk", read_only=True, default=None
+    )
+
+    class Meta:
+        model = FallbackProposal
+        fields = [
+            "id",
+            "case_id",
+            "trigger_pre_alert_id",
+            "trigger_state",
+            "previous_hospital_code",
+            "previous_hospital_short_name",
+            "proposed_hospital_code",
+            "proposed_hospital_short_name",
+            "previous_snapshot_id",
+            "reranked_snapshot_id",
+            "proposed_eta_minutes",
+            "proposed_expected_time_min",
+            "proposed_freshness_state",
+            "reason",
+            "change_summary",
+            "status",
+            "dispatcher_decision_reason",
+            "decided_by_username",
+            "decided_at",
+            "resulting_pre_alert_id",
+            "created_at",
         ]

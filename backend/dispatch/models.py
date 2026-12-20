@@ -387,6 +387,15 @@ class PreAlert(models.Model):
     )
     responded_at = models.DateTimeField(null=True, blank=True)
     unverified_acknowledged = models.BooleanField(default=False)
+    is_superseded = models.BooleanField(default=False)
+    superseded_at = models.DateTimeField(null=True, blank=True)
+    superseded_by = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="supersedes",
+    )
     idempotency_key = models.CharField(max_length=128, unique=True, null=True, blank=True)
     simulated = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -404,6 +413,8 @@ class DispatchDecision(models.Model):
 
     class DecisionType(models.TextChoices):
         CONFIRM_PLAN_A = "CONFIRM_PLAN_A", "Confirm Plan A"
+        APPROVE_FALLBACK = "APPROVE_FALLBACK", "Approve Plan B Fallback"
+        REJECT_FALLBACK = "REJECT_FALLBACK", "Reject Plan B Fallback"
 
     case = models.ForeignKey(
         EmergencyCase,
@@ -431,6 +442,87 @@ class DispatchDecision(models.Model):
 
     def __str__(self) -> str:
         return f"{self.decision_type} {self.case.case_id} -> {self.selected_hospital.code}"
+
+
+class FallbackProposal(models.Model):
+    """Dispatcher-reviewable Plan B fallback proposal after decline or timeout."""
+
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Pending Dispatcher Decision"
+        APPROVED = "APPROVED", "Approved"
+        REJECTED = "REJECTED", "Rejected"
+        NO_ELIGIBLE_HOSPITAL = "NO_ELIGIBLE_HOSPITAL", "No Eligible Hospital"
+
+    case = models.ForeignKey(
+        EmergencyCase,
+        on_delete=models.CASCADE,
+        related_name="fallback_proposals",
+    )
+    trigger_pre_alert = models.OneToOneField(
+        PreAlert,
+        on_delete=models.PROTECT,
+        related_name="fallback_proposal",
+    )
+    trigger_state = models.CharField(max_length=32)
+    previous_hospital = models.ForeignKey(
+        Hospital,
+        on_delete=models.PROTECT,
+        related_name="fallback_from_proposals",
+    )
+    proposed_hospital = models.ForeignKey(
+        Hospital,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="fallback_to_proposals",
+    )
+    previous_snapshot = models.ForeignKey(
+        RankingSnapshot,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="previous_for_proposals",
+    )
+    reranked_snapshot = models.ForeignKey(
+        RankingSnapshot,
+        on_delete=models.PROTECT,
+        related_name="reranked_for_proposals",
+    )
+    proposed_eta_minutes = models.FloatField(null=True, blank=True)
+    proposed_expected_time_min = models.FloatField(null=True, blank=True)
+    proposed_freshness_state = models.CharField(max_length=16, blank=True)
+    reason = models.TextField()
+    change_summary = models.JSONField(default=dict, blank=True)
+    status = models.CharField(
+        max_length=32,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+    dispatcher_decision_reason = models.CharField(max_length=240, blank=True)
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="decided_fallbacks",
+    )
+    decided_at = models.DateTimeField(null=True, blank=True)
+    resulting_pre_alert = models.ForeignKey(
+        PreAlert,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="approved_from_proposal",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self) -> str:
+        target = self.proposed_hospital.code if self.proposed_hospital_id else "NONE"
+        return f"Fallback#{self.pk} {self.case.case_id}: {self.previous_hospital.code} -> {target} ({self.status})"
 
 
 class AuditEvent(models.Model):

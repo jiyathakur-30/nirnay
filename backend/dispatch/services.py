@@ -20,6 +20,7 @@ from dispatch.models import (
     DispatchCandidate,
     DispatchDecision,
     EmergencyCase,
+    FallbackProposal,
     Hospital,
     PreAlert,
     RankingSnapshot,
@@ -465,6 +466,14 @@ def expire_overdue_pre_alerts(
                 },
             )
             expired.append(alert)
+
+    # After NO_REPLY is durably saved, prepare a dispatcher-reviewable Plan B proposal
+    # without contacting Plan B, changing destination, or holding the ambulance.
+    for alert in expired:
+        try:
+            _trigger_fallback_proposal(alert, actor=None, now=check_time)
+        except OSRMUnavailableError:
+            pass
     return expired
 
 
@@ -757,4 +766,499 @@ def respond_to_pre_alert(
             },
         )
 
+    # After recording a decline, prepare a dispatcher-reviewable Plan B proposal
+    # without contacting Plan B, changing destination, or holding the ambulance.
+    if new_state in {
+        PreAlert.ResponseState.DECLINED_CAPACITY,
+        PreAlert.ResponseState.DECLINED_CAPABILITY,
+    }:
+        try:
+            _trigger_fallback_proposal(alert, actor=actor, now=eval_time)
+        except OSRMUnavailableError:
+            pass
+
     return alert, True
+
+
+_EXCLUSION_KEY_BY_RESPONSE_STATE = {
+    PreAlert.ResponseState.DECLINED_CAPACITY: "decline_capacity",
+    PreAlert.ResponseState.DECLINED_CAPABILITY: "decline_capability",
+    PreAlert.ResponseState.NO_REPLY: "no_reply_timeout",
+}
+
+_TRIGGER_LABEL_BY_STATE = {
+    PreAlert.ResponseState.DECLINED_CAPACITY: "declined for capacity",
+    PreAlert.ResponseState.DECLINED_CAPABILITY: "declined for capability",
+    PreAlert.ResponseState.NO_REPLY: "did not reply before timeout (not classified as a capacity decline)",
+}
+
+
+def _trigger_fallback_proposal(
+    trigger_alert: PreAlert,
+    *,
+    actor=None,
+    now: datetime | None = None,
+    osrm_client: OSRMClient | None = None,
+) -> FallbackProposal:
+    """Re-rank without the declined/timed-out hospital and persist a PENDING proposal.
+
+    Never contacts Plan B, never changes `case.selected_hospital`, and never alters
+    ambulance status. Safe to call repeatedly (idempotent per `trigger_alert`).
+    """
+    existing = (
+        FallbackProposal.objects.filter(trigger_pre_alert=trigger_alert)
+        .select_related(
+            "case",
+            "previous_hospital",
+            "proposed_hospital",
+            "previous_snapshot",
+            "reranked_snapshot",
+        )
+        .first()
+    )
+    if existing is not None:
+        return existing
+
+    if trigger_alert.response_state not in _EXCLUSION_KEY_BY_RESPONSE_STATE:
+        raise PreAlertWorkflowError(
+            "NOT_FALLBACK_TRIGGER",
+            f"Pre-alert state '{trigger_alert.response_state}' does not trigger a fallback proposal.",
+            400,
+        )
+
+    eval_time = now if now is not None else timezone.now()
+    excl_key = _EXCLUSION_KEY_BY_RESPONSE_STATE[trigger_alert.response_state]
+    trigger_label = _TRIGGER_LABEL_BY_STATE[trigger_alert.response_state]
+    prev_hosp = trigger_alert.hospital
+    prev_snapshot = trigger_alert.snapshot
+    parent_case = trigger_alert.case
+
+    # Record per-case exclusion with exact typed reason BEFORE calling the matcher.
+    excluded_ids = list(parent_case.excluded_hospital_ids or [])
+    if prev_hosp.code not in excluded_ids:
+        excluded_ids.append(prev_hosp.code)
+    exclusion_reasons = dict(parent_case.hospital_exclusion_reasons or {})
+    exclusion_reasons[prev_hosp.code] = excl_key
+    parent_case.excluded_hospital_ids = sorted(set(excluded_ids))
+    parent_case.hospital_exclusion_reasons = exclusion_reasons
+    parent_case.save(update_fields=["excluded_hospital_ids", "hospital_exclusion_reasons", "updated_at"])
+
+    # Remember pre-rerank status so re-ranking preserves DECLINED_*/NO_REPLY until dispatcher decides.
+    pre_rerank_status = parent_case.status
+
+    try:
+        reranked_snapshot, _ = run_case_ranking(
+            case=parent_case,
+            actor=actor,
+            now=eval_time,
+            idempotency_key=f"fallback-rank:alert:{trigger_alert.pk}",
+            osrm_client=osrm_client,
+        )
+    except OSRMUnavailableError as exc:
+        AuditEvent.objects.get_or_create(
+            idempotency_key=f"audit:fallback_osrm_fail:{trigger_alert.pk}",
+            defaults={
+                "event_type": "FALLBACK_RERANK_FAILED_OSRM_UNAVAILABLE",
+                "actor": actor if getattr(actor, "is_authenticated", False) else None,
+                "actor_label": getattr(actor, "username", "system_fallback"),
+                "case": parent_case,
+                "object_type": "PreAlert",
+                "object_id": str(trigger_alert.pk),
+                "timestamp": eval_time,
+                "payload": {
+                    "previous_hospital_code": prev_hosp.code,
+                    "trigger_state": trigger_alert.response_state,
+                    "detail": str(exc),
+                },
+            },
+        )
+        raise
+
+    # Restore exact pre-rerank case status so the UI still clearly shows DECLINED_*/NO_REPLY
+    # until the dispatcher explicitly approves or rejects the fallback proposal.
+    if parent_case.status != pre_rerank_status and reranked_snapshot.plan_a_hospital_id is not None:
+        parent_case.status = pre_rerank_status
+        parent_case.save(update_fields=["status", "updated_at"])
+
+    proposed_hosp = reranked_snapshot.plan_a_hospital
+    proposed_cand = None
+    if proposed_hosp is not None:
+        proposed_cand = (
+            DispatchCandidate.objects.filter(snapshot=reranked_snapshot, hospital=proposed_hosp)
+            .first()
+        )
+
+    prev_plan_a = prev_snapshot.plan_a_hospital.code if (prev_snapshot and prev_snapshot.plan_a_hospital_id) else None
+    prev_plan_b = prev_snapshot.plan_b_hospital.code if (prev_snapshot and prev_snapshot.plan_b_hospital_id) else None
+    new_plan_a = proposed_hosp.code if proposed_hosp else None
+    new_plan_b = reranked_snapshot.plan_b_hospital.code if reranked_snapshot.plan_b_hospital_id else None
+
+    if proposed_hosp is not None and proposed_cand is not None:
+        reason_text = (
+            f"{prev_hosp.short_name} {trigger_label}. "
+            f"{proposed_hosp.short_name} is proposed next at "
+            f"{proposed_cand.expected_time_min:.1f} min expected "
+            f"(ETA {proposed_cand.eta_minutes:.1f} min static, {proposed_cand.freshness_state}). "
+            f"Awaiting dispatcher approval before contact."
+        )
+        prop_status = FallbackProposal.Status.PENDING
+    else:
+        reason_text = (
+            f"{prev_hosp.short_name} {trigger_label}. "
+            "No eligible backup hospital remains; manual dispatcher decision required."
+        )
+        prop_status = FallbackProposal.Status.NO_ELIGIBLE_HOSPITAL
+
+    change_summary = {
+        "excluded_hospital_code": prev_hosp.code,
+        "exclusion_reason_key": excl_key,
+        "previous_plan_a": prev_plan_a,
+        "previous_plan_b": prev_plan_b,
+        "new_plan_a": new_plan_a,
+        "new_plan_b": new_plan_b,
+        "classified_as_capacity_decline": trigger_alert.response_state == PreAlert.ResponseState.DECLINED_CAPACITY,
+    }
+
+    with transaction.atomic():
+        proposal, created = FallbackProposal.objects.get_or_create(
+            trigger_pre_alert=trigger_alert,
+            defaults={
+                "case": parent_case,
+                "trigger_state": trigger_alert.response_state,
+                "previous_hospital": prev_hosp,
+                "proposed_hospital": proposed_hosp,
+                "previous_snapshot": prev_snapshot,
+                "reranked_snapshot": reranked_snapshot,
+                "proposed_eta_minutes": proposed_cand.eta_minutes if proposed_cand else None,
+                "proposed_expected_time_min": proposed_cand.expected_time_min if proposed_cand else None,
+                "proposed_freshness_state": proposed_cand.freshness_state if proposed_cand else "",
+                "reason": reason_text,
+                "change_summary": change_summary,
+                "status": prop_status,
+            },
+        )
+        if created:
+            AuditEvent.objects.create(
+                event_type="PLAN_B_PROPOSED",
+                actor=actor if getattr(actor, "is_authenticated", False) else None,
+                actor_label=getattr(actor, "username", "system_fallback"),
+                case=parent_case,
+                object_type="FallbackProposal",
+                object_id=str(proposal.pk),
+                timestamp=eval_time,
+                idempotency_key=f"audit:plan_b_proposed:{trigger_alert.pk}",
+                payload={
+                    "trigger_pre_alert_id": trigger_alert.pk,
+                    "trigger_state": trigger_alert.response_state,
+                    "previous_hospital_code": prev_hosp.code,
+                    "proposed_hospital_code": new_plan_a,
+                    "proposed_eta_minutes": proposal.proposed_eta_minutes,
+                    "proposed_expected_time_min": proposal.proposed_expected_time_min,
+                    "reranked_snapshot_id": reranked_snapshot.pk,
+                    "change_summary": change_summary,
+                    "contacted_plan_b": False,
+                    "destination_changed": False,
+                    "ambulance_held": False,
+                },
+            )
+    return proposal
+
+
+def prepare_fallback_for_case(
+    case: EmergencyCase,
+    actor,
+    *,
+    now: datetime | None = None,
+    osrm_client: OSRMClient | None = None,
+) -> FallbackProposal:
+    """Explicit retry endpoint if a decline/timeout happened during an OSRM outage."""
+    eval_time = now if now is not None else timezone.now()
+    expire_overdue_pre_alerts(now=eval_time, case=case)
+
+    latest_trigger = (
+        PreAlert.objects.filter(
+            case=case,
+            is_superseded=False,
+            response_state__in=list(_EXCLUSION_KEY_BY_RESPONSE_STATE.keys()),
+        )
+        .select_related("case", "hospital", "snapshot")
+        .order_by("-sent_at", "-id")
+        .first()
+    )
+    if latest_trigger is None:
+        raise PreAlertWorkflowError(
+            "NO_FALLBACK_TRIGGER",
+            "No declined or timed-out active pre-alert requires fallback.",
+            400,
+        )
+    return _trigger_fallback_proposal(
+        latest_trigger,
+        actor=actor,
+        now=eval_time,
+        osrm_client=osrm_client,
+    )
+
+
+def decide_fallback_proposal(
+    proposal_id: int,
+    actor,
+    *,
+    decision: str,
+    reason: str = "",
+    acknowledge_unverified: bool = False,
+    idempotency_key: str | None = None,
+    now: datetime | None = None,
+) -> tuple[FallbackProposal, bool]:
+    """Explicit dispatcher Approve or Reject decision for a Plan B fallback proposal.
+
+    - Plan B is contacted and destination changes ONLY on explicit APPROVE with a reason.
+    - Previous pre-alert is marked superseded without deleting its historical response.
+    - Reject preserves current destination and records the rejection.
+    - Ambulance status is never modified.
+    """
+    eval_time = now if now is not None else timezone.now()
+    norm_decision = (decision or "").strip().upper()
+    clean_reason = (reason or "").strip()[:240]
+
+    if norm_decision not in {"APPROVE", "REJECT"}:
+        raise PreAlertWorkflowError(
+            "INVALID_DECISION",
+            "Decision must be APPROVE or REJECT.",
+            400,
+        )
+    if norm_decision == "APPROVE" and not clean_reason:
+        raise PreAlertWorkflowError(
+            "DECISION_REASON_REQUIRED",
+            "A reason is required to approve a destination change.",
+            400,
+        )
+
+    with transaction.atomic():
+        proposal = (
+            FallbackProposal.objects.select_for_update(of=("self",))
+            .select_related(
+                "case",
+                "trigger_pre_alert",
+                "previous_hospital",
+                "proposed_hospital",
+                "reranked_snapshot",
+                "reranked_snapshot__config_version",
+                "resulting_pre_alert",
+            )
+            .filter(pk=proposal_id)
+            .first()
+        )
+        if proposal is None:
+            raise PreAlertWorkflowError("NOT_FOUND", "Fallback proposal not found.", 404)
+
+        if idempotency_key:
+            replayed = AuditEvent.objects.filter(
+                idempotency_key=f"audit:fallback_decision:{idempotency_key}",
+                object_type="FallbackProposal",
+                object_id=str(proposal.pk),
+            ).exists()
+            if replayed:
+                return proposal, False
+
+        if proposal.status != FallbackProposal.Status.PENDING:
+            raise PreAlertWorkflowError(
+                "PROPOSAL_ALREADY_DECIDED",
+                f"Fallback proposal has already been resolved ({proposal.status}).",
+                409,
+            )
+
+        parent_case = EmergencyCase.objects.select_for_update(of=("self",)).get(pk=proposal.case_id)
+
+        if norm_decision == "REJECT":
+            proposal.status = FallbackProposal.Status.REJECTED
+            proposal.dispatcher_decision_reason = clean_reason
+            proposal.decided_by = actor
+            proposal.decided_at = eval_time
+            proposal.save(
+                update_fields=[
+                    "status",
+                    "dispatcher_decision_reason",
+                    "decided_by",
+                    "decided_at",
+                    "updated_at",
+                ]
+            )
+            DispatchDecision.objects.create(
+                case=parent_case,
+                selected_hospital=parent_case.selected_hospital or proposal.previous_hospital,
+                decision_type=DispatchDecision.DecisionType.REJECT_FALLBACK,
+                dispatcher=actor,
+                reason=clean_reason,
+                timestamp=eval_time,
+                idempotency_key=f"decision:fallback:{idempotency_key}" if idempotency_key else None,
+            )
+            AuditEvent.objects.create(
+                event_type="FALLBACK_REJECTED",
+                actor=actor,
+                actor_label=actor.username,
+                case=parent_case,
+                object_type="FallbackProposal",
+                object_id=str(proposal.pk),
+                timestamp=eval_time,
+                idempotency_key=f"audit:fallback_decision:{idempotency_key}" if idempotency_key else None,
+                payload={
+                    "previous_hospital_code": proposal.previous_hospital.code,
+                    "proposed_hospital_code": (
+                        proposal.proposed_hospital.code if proposal.proposed_hospital_id else None
+                    ),
+                    "reason": clean_reason or None,
+                    "destination_changed": False,
+                    "ambulance_held": False,
+                },
+            )
+            return proposal, True
+
+        # ---- APPROVE path ----
+        if proposal.proposed_hospital_id is None:
+            raise PreAlertWorkflowError(
+                "NO_PROPOSED_HOSPITAL",
+                "No eligible backup hospital exists to approve.",
+                400,
+            )
+        if proposal.proposed_freshness_state == "UNVERIFIED" and not acknowledge_unverified:
+            raise PreAlertWorkflowError(
+                "UNVERIFIED_ACK_REQUIRED",
+                "Proposed Plan B readiness is UNVERIFIED. Explicit acknowledgement is required.",
+                400,
+            )
+
+        proposed_cand = DispatchCandidate.objects.filter(
+            snapshot=proposal.reranked_snapshot,
+            hospital=proposal.proposed_hospital,
+        ).first()
+        if proposed_cand is None:
+            raise PreAlertWorkflowError("CANDIDATE_MISSING", "Proposed candidate record missing.", 500)
+
+        workflow_cfg = proposal.reranked_snapshot.config_version.payload.get("workflow", {})
+        timeout_seconds = int(workflow_cfg.get("pre_alert_timeout_sec", 60))
+        timeout_at = eval_time + timedelta(seconds=timeout_seconds)
+
+        payload = _build_minimum_pre_alert_payload(
+            parent_case, proposal.reranked_snapshot, proposed_cand
+        )
+
+        new_alert = PreAlert.objects.create(
+            case=parent_case,
+            hospital=proposal.proposed_hospital,
+            snapshot=proposal.reranked_snapshot,
+            plan_role="Plan B",
+            payload=payload,
+            sent_at=eval_time,
+            timeout_at=timeout_at,
+            timeout_seconds=timeout_seconds,
+            response_state=PreAlert.ResponseState.PENDING,
+            unverified_acknowledged=bool(acknowledge_unverified),
+            idempotency_key=f"prealert:fallback:{proposal.pk}",
+            simulated=True,
+        )
+
+        # Supersede previous pre-alert WITHOUT overwriting its historical response_state!
+        prev_alert = proposal.trigger_pre_alert
+        prev_alert.is_superseded = True
+        prev_alert.superseded_at = eval_time
+        prev_alert.superseded_by = new_alert
+        prev_alert.save(update_fields=["is_superseded", "superseded_at", "superseded_by", "updated_at"])
+
+        # Update destination & case status ONLY — ambulance status strictly untouched!
+        old_dest_code = parent_case.selected_hospital.code if parent_case.selected_hospital_id else None
+        parent_case.selected_hospital = proposal.proposed_hospital
+        parent_case.status = EmergencyCase.Status.PRE_ALERT_SENT
+        parent_case.save(update_fields=["selected_hospital", "status", "updated_at"])
+
+        proposal.status = FallbackProposal.Status.APPROVED
+        proposal.dispatcher_decision_reason = clean_reason
+        proposal.decided_by = actor
+        proposal.decided_at = eval_time
+        proposal.resulting_pre_alert = new_alert
+        proposal.save(
+            update_fields=[
+                "status",
+                "dispatcher_decision_reason",
+                "decided_by",
+                "decided_at",
+                "resulting_pre_alert",
+                "updated_at",
+            ]
+        )
+
+        DispatchDecision.objects.create(
+            case=parent_case,
+            selected_hospital=proposal.proposed_hospital,
+            decision_type=DispatchDecision.DecisionType.APPROVE_FALLBACK,
+            dispatcher=actor,
+            reason=clean_reason,
+            unverified_acknowledged=bool(acknowledge_unverified),
+            timestamp=eval_time,
+            idempotency_key=f"decision:fallback:{idempotency_key}" if idempotency_key else None,
+        )
+
+        AuditEvent.objects.create(
+            event_type="FALLBACK_APPROVED",
+            actor=actor,
+            actor_label=actor.username,
+            case=parent_case,
+            object_type="FallbackProposal",
+            object_id=str(proposal.pk),
+            timestamp=eval_time,
+            idempotency_key=f"audit:fallback_decision:{idempotency_key}" if idempotency_key else None,
+            payload={
+                "previous_hospital_code": proposal.previous_hospital.code,
+                "approved_hospital_code": proposal.proposed_hospital.code,
+                "reason": clean_reason,
+                "unverified_acknowledged": bool(acknowledge_unverified),
+                "ambulance_held": False,
+            },
+        )
+        AuditEvent.objects.create(
+            event_type="DESTINATION_CHANGED",
+            actor=actor,
+            actor_label=actor.username,
+            case=parent_case,
+            object_type="EmergencyCase",
+            object_id=parent_case.case_id,
+            timestamp=eval_time,
+            payload={
+                "from_hospital_code": old_dest_code,
+                "to_hospital_code": proposal.proposed_hospital.code,
+                "reason": clean_reason,
+                "approved_by": actor.username,
+            },
+        )
+        AuditEvent.objects.create(
+            event_type="PRE_ALERT_SUPERSEDED",
+            actor=actor,
+            actor_label=actor.username,
+            case=parent_case,
+            object_type="PreAlert",
+            object_id=str(prev_alert.pk),
+            timestamp=eval_time,
+            payload={
+                "superseded_pre_alert_id": prev_alert.pk,
+                "preserved_response_state": prev_alert.response_state,
+                "superseded_by_pre_alert_id": new_alert.pk,
+            },
+        )
+        AuditEvent.objects.create(
+            event_type="PRE_ALERT_CREATED",
+            actor=actor,
+            actor_label=actor.username,
+            case=parent_case,
+            object_type="PreAlert",
+            object_id=str(new_alert.pk),
+            timestamp=eval_time,
+            payload={
+                "hospital_code": proposal.proposed_hospital.code,
+                "plan_role": "Plan B",
+                "timeout_seconds": timeout_seconds,
+                "timeout_at": timeout_at.isoformat(),
+                "payload_keys": sorted(payload.keys()),
+                "simulated": True,
+            },
+        )
+
+    return proposal, True

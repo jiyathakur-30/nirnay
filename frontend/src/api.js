@@ -187,3 +187,33 @@ export function respondToPreAlert(preAlertId, { action, reason = "", note = "" }
 export function fetchDispatchAlerts(onUnauthorized) {
   return request("/dispatch/alerts/", { onUnauthorized });
 }
+
+export function fetchCaseFallbacks(caseId, onUnauthorized) {
+  return request(`/cases/${encodeURIComponent(caseId)}/fallback/`, { onUnauthorized });
+}
+
+export function prepareCaseFallback(caseId, onUnauthorized) {
+  return request(`/cases/${encodeURIComponent(caseId)}/fallback/prepare/`, {
+    method: "POST",
+    body: {},
+    onUnauthorized,
+  });
+}
+
+export function decideFallback(
+  proposalId,
+  { decision, reason = "", acknowledgeUnverified = false },
+  idempotencyKey,
+  onUnauthorized
+) {
+  return request(`/fallback/${encodeURIComponent(proposalId)}/decide/`, {
+    method: "POST",
+    body: {
+      decision,
+      reason,
+      acknowledge_unverified: Boolean(acknowledgeUnverified),
+    },
+    headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {},
+    onUnauthorized,
+  });
+}

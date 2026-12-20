@@ -1,4 +1,5 @@
 import React from "react";
+import FallbackPromptCard from "./FallbackPromptCard.jsx";
 import PlanAConfirmCard from "./PlanAConfirmCard.jsx";
 import WhyHospitalPanel from "./WhyHospitalPanel.jsx";
 
@@ -49,6 +50,11 @@ export default function RankingPanel({
   onRefreshRanking,
   hasActiveCase,
   preAlert,
+  previousPreAlerts,
+  fallbackProposal,
+  onDecideFallback,
+  fallbackLoading,
+  fallbackError,
   onConfirmPlanA,
   confirmLoading,
   confirmError,
@@ -181,9 +187,18 @@ export default function RankingPanel({
             activeCase={activeCase}
             ranking={ranking}
             preAlert={preAlert}
+            previousPreAlerts={previousPreAlerts}
             onConfirmPlanA={onConfirmPlanA}
             confirmLoading={confirmLoading}
             confirmError={confirmError}
+          />
+
+          <FallbackPromptCard
+            activeCase={activeCase}
+            proposal={fallbackProposal}
+            onDecideFallback={onDecideFallback}
+            fallbackLoading={fallbackLoading}
+            fallbackError={fallbackError}
           />
         </>
       )}

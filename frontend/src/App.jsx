@@ -3,9 +3,11 @@ import {
   clearSession,
   confirmPlanA,
   createCase,
+  decideFallback,
   fetchAmbulances,
   fetchCase,
   fetchCaseAudit,
+  fetchCaseFallbacks,
   fetchCasePreAlerts,
   fetchConfigVersion,
   fetchHospitals,
@@ -47,6 +49,9 @@ export default function App() {
   const [activeCase, setActiveCase] = useState(null);
   const [ranking, setRanking] = useState(null);
   const [preAlerts, setPreAlerts] = useState([]);
+  const [fallbacks, setFallbacks] = useState([]);
+  const [fallbackLoading, setFallbackLoading] = useState(false);
+  const [fallbackError, setFallbackError] = useState("");
   const [confirmLoading, setConfirmLoading] = useState(false);
   const [confirmError, setConfirmError] = useState("");
   const [auditEvents, setAuditEvents] = useState([]);
@@ -66,6 +71,8 @@ export default function App() {
     setActiveCase(null);
     setRanking(null);
     setPreAlerts([]);
+    setFallbacks([]);
+    setFallbackError("");
     setConfirmError("");
     setAuditEvents([]);
     setSelectedHospitalCode(null);
@@ -134,15 +141,17 @@ export default function App() {
 
     const pollOnce = async () => {
       try {
-        const [caseData, auditData, alertsData] = await Promise.all([
+        const [caseData, auditData, alertsData, fallbacksData] = await Promise.all([
           fetchCase(caseId, handleUnauthorized),
           fetchCaseAudit(caseId, handleUnauthorized),
           fetchCasePreAlerts(caseId, handleUnauthorized),
+          fetchCaseFallbacks(caseId, handleUnauthorized),
         ]);
         if (cancelled) return;
         setActiveCase(caseData);
         setAuditEvents(auditData.events || []);
         setPreAlerts(alertsData || []);
+        setFallbacks(fallbacksData || []);
         setLastPollAt(new Date());
 
         try {
@@ -244,6 +253,8 @@ export default function App() {
       setActiveCase(created);
       setRanking(null);
       setPreAlerts([]);
+      setFallbacks([]);
+      setFallbackError("");
       setConfirmError("");
       setSelectedHospitalCode(null);
       await executeRanking(created.case_id);
@@ -284,10 +295,56 @@ export default function App() {
     }
   };
 
+  const handleDecideFallback = async (
+    proposalId,
+    { decision, reason, acknowledgeUnverified }
+  ) => {
+    if (!activeCase?.case_id) return;
+    setFallbackLoading(true);
+    setFallbackError("");
+    try {
+      await decideFallback(
+        proposalId,
+        { decision, reason, acknowledgeUnverified },
+        makeIdempotencyKey(`fb-${proposalId}-${decision.toLowerCase()}`),
+        handleUnauthorized
+      );
+      const [caseData, auditData, alertsData, fallbacksData] = await Promise.all([
+        fetchCase(activeCase.case_id, handleUnauthorized),
+        fetchCaseAudit(activeCase.case_id, handleUnauthorized),
+        fetchCasePreAlerts(activeCase.case_id, handleUnauthorized),
+        fetchCaseFallbacks(activeCase.case_id, handleUnauthorized),
+      ]);
+      setActiveCase(caseData);
+      setAuditEvents(auditData.events || []);
+      setPreAlerts(alertsData || []);
+      setFallbacks(fallbacksData || []);
+      const latestRank = await fetchRankedHospitals(
+        activeCase.case_id,
+        handleUnauthorized
+      );
+      if (latestRank) {
+        setRanking(latestRank);
+        setSelectedHospitalCode(
+          caseData.selected_hospital_code || latestRank.plan_a?.hospital_code || null
+        );
+      }
+      setLastPollAt(new Date());
+    } catch (err) {
+      if (err.status !== 401) {
+        setFallbackError(err.message);
+      }
+    } finally {
+      setFallbackLoading(false);
+    }
+  };
+
   const handleResetCase = () => {
     setActiveCase(null);
     setRanking(null);
     setPreAlerts([]);
+    setFallbacks([]);
+    setFallbackError("");
     setConfirmError("");
     setAuditEvents([]);
     setSelectedHospitalCode(null);
@@ -412,7 +469,12 @@ export default function App() {
           onSelectHospital={setSelectedHospitalCode}
           onRefreshRanking={() => activeCase && executeRanking(activeCase.case_id)}
           hasActiveCase={Boolean(activeCase)}
-          preAlert={preAlerts.find((p) => p.plan_role === "Plan A") || null}
+          preAlert={preAlerts.find((p) => !p.is_superseded) || preAlerts[0] || null}
+          previousPreAlerts={preAlerts.filter((p) => p.is_superseded)}
+          fallbackProposal={fallbacks[0] || null}
+          onDecideFallback={handleDecideFallback}
+          fallbackLoading={fallbackLoading}
+          fallbackError={fallbackError}
           onConfirmPlanA={handleConfirmPlanA}
           confirmLoading={confirmLoading}
           confirmError={confirmError}
