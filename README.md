@@ -17,9 +17,13 @@ NIRNAY is a dispatcher-centred ambulance destination decision-support hackathon 
 
 ---
 
-## Architecture & Technology Stack
+## How ranking works
 
-**How ranking works (plain English):** First, NIRNAY filters out hospitals that lack required static capabilities (or have a fresh report explicitly marking a required resource unavailable); stale or missing readiness never silently excludes a hospital. Next, each eligible hospital is scored by expected time: static road ETA plus a refusal penalty weighted by how unlikely the hospital is to accept. That acceptance score blends the hospital's reported readiness (discounted as it ages) with its simulated historical acceptance prior. All parameters and prototype assumptions are documented in [docs/phase0_decisions.md](docs/phase0_decisions.md).
+First, NIRNAY filters out hospitals that lack required static capabilities (or have a fresh report explicitly marking a required resource unavailable); stale or missing readiness never silently excludes a hospital. Next, each eligible hospital is scored by expected time: static road ETA plus a refusal penalty weighted by how unlikely the hospital is to accept. That acceptance score blends the hospital's reported readiness (discounted as it ages) with its simulated historical acceptance prior. All parameters and prototype assumptions are documented in [docs/phase0_decisions.md](docs/phase0_decisions.md).
+
+---
+
+## Architecture & Technology Stack
 
 See [docs/architecture.md](docs/architecture.md) for the full Mermaid component diagram and layer boundaries.
 
