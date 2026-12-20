@@ -1,0 +1,37 @@
+from django.contrib import admin
+
+from dispatch.models import (
+    Ambulance,
+    AuditEvent,
+    ConfigVersion,
+    DispatchCandidate,
+    EmergencyCase,
+    Hospital,
+    HospitalCapability,
+    RankingSnapshot,
+    ReadinessReport,
+    UserProfile,
+)
+
+
+@admin.register(AuditEvent)
+class AuditEventAdmin(admin.ModelAdmin):
+    list_display = ("timestamp", "event_type", "actor_label", "case", "object_type", "object_id")
+    readonly_fields = [f.name for f in AuditEvent._meta.fields]
+
+    def has_change_permission(self, request, obj=None) -> bool:
+        return False
+
+    def has_delete_permission(self, request, obj=None) -> bool:
+        return False
+
+
+admin.site.register(ConfigVersion)
+admin.site.register(Hospital)
+admin.site.register(UserProfile)
+admin.site.register(HospitalCapability)
+admin.site.register(ReadinessReport)
+admin.site.register(Ambulance)
+admin.site.register(EmergencyCase)
+admin.site.register(RankingSnapshot)
+admin.site.register(DispatchCandidate)
