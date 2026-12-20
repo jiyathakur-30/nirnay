@@ -46,7 +46,7 @@ python backend/manage.py runserver 127.0.0.1:8000   # Terminal 1
 cd frontend && npm run dev -- --host 127.0.0.1 --port 5173   # Terminal 2
 ```
 
-See [Prerequisites & Local Setup](#prerequisites--local-setup) below for full macOS/Linux and Windows steps.
+See [Build OSRM data](#build-osrm-data) to generate `data/osrm/`, and [Prerequisites & Local Setup](#prerequisites--local-setup) below for full macOS/Linux and Windows steps.
 
 ---
 
@@ -75,6 +75,22 @@ Optional local/configurable variables (defaults shown from [backend/config/setti
 - `DEMO_USER_PASSWORD` (required when `DJANGO_DEBUG` is not `true`; local-only fallback `nirnay-local-demo-only` applies only when `DJANGO_DEBUG=true`)
 - `OSRM_TIMEOUT_SECONDS` (default `5.0`)
 - `CAPACITY_FLAG_THRESHOLD` (default `2`), `CAPACITY_FLAG_WINDOW_MINUTES` (default `30`), `SOFT_HOLD_ADVISORY_THRESHOLD` (default `1`)
+
+### Build OSRM data
+
+Because preprocessed OSRM files (`data/osrm/`, `~157.5 MB`) are gitignored, build them once from a fresh clone using Docker (`ghcr.io/project-osrm/osrm-backend:v5.27.1`, MLD). Both scripts download `Bombay.osm.pbf` from BBBike, verify its documented MD5 (`0647ff75a526df9df6371e6719f3a739`), and run `osrm-extract`, `osrm-partition`, and `osrm-customize`:
+
+```bash
+# macOS / Linux (bash)
+bash scripts/build_osrm.sh
+```
+
+```powershell
+# Windows (PowerShell)
+.\scripts\build_osrm.ps1
+```
+
+*Verified from an empty `data/osrm/` directory on Windows (`~50 s` total including download and MLD build). If BBBike refreshes its weekly extract and the MD5 changes, check `CHECKSUM.txt` and [docs/data_sources.md](docs/data_sources.md) before updating the checksum.*
 
 ### 2. Full setup & run commands
 
