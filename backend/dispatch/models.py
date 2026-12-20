@@ -186,6 +186,11 @@ class EmergencyCase(models.Model):
     class Status(models.TextChoices):
         CREATED = "CREATED", "Created"
         RANKED = "RANKED", "Ranked"
+        PRE_ALERT_SENT = "PRE_ALERT_SENT", "Pre-Alert Sent"
+        ACCEPTED = "ACCEPTED", "Accepted"
+        DECLINED_CAPACITY = "DECLINED_CAPACITY", "Declined - Capacity"
+        DECLINED_CAPABILITY = "DECLINED_CAPABILITY", "Declined - Capability"
+        NO_REPLY = "NO_REPLY", "No Reply / Timed Out"
         NO_ELIGIBLE_HOSPITAL = "NO_ELIGIBLE_HOSPITAL", "No Eligible Hospital"
         ROUTING_ERROR = "ROUTING_ERROR", "Routing Error"
 
@@ -334,6 +339,98 @@ class DispatchCandidate(models.Model):
     def __str__(self) -> str:
         status = f"Rank {self.rank}" if self.is_eligible else "Excluded"
         return f"{self.hospital.code} ({status})"
+
+
+class PreAlert(models.Model):
+    """Hospital pre-alert containing the minimum structured payload (Spec §9.1)."""
+
+    class ResponseState(models.TextChoices):
+        PENDING = "PENDING", "Pending"
+        ACCEPTED = "ACCEPTED", "Accepted"
+        DECLINED_CAPACITY = "DECLINED_CAPACITY", "Declined - Capacity"
+        DECLINED_CAPABILITY = "DECLINED_CAPABILITY", "Declined - Capability"
+        NO_REPLY = "NO_REPLY", "No Reply / Timed Out"
+
+    case = models.ForeignKey(
+        EmergencyCase,
+        on_delete=models.CASCADE,
+        related_name="pre_alerts",
+    )
+    hospital = models.ForeignKey(
+        Hospital,
+        on_delete=models.PROTECT,
+        related_name="pre_alerts",
+    )
+    snapshot = models.ForeignKey(
+        RankingSnapshot,
+        on_delete=models.PROTECT,
+        related_name="pre_alerts",
+    )
+    plan_role = models.CharField(max_length=16, default="Plan A")
+    payload = models.JSONField(default=dict)
+    sent_at = models.DateTimeField(default=timezone.now)
+    timeout_at = models.DateTimeField()
+    timeout_seconds = models.PositiveIntegerField(default=60)
+    response_state = models.CharField(
+        max_length=32,
+        choices=ResponseState.choices,
+        default=ResponseState.PENDING,
+    )
+    response_reason = models.CharField(max_length=32, blank=True)
+    response_note = models.CharField(max_length=240, blank=True)
+    responded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="pre_alert_responses",
+    )
+    responded_at = models.DateTimeField(null=True, blank=True)
+    unverified_acknowledged = models.BooleanField(default=False)
+    idempotency_key = models.CharField(max_length=128, unique=True, null=True, blank=True)
+    simulated = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-sent_at", "-id"]
+
+    def __str__(self) -> str:
+        return f"PreAlert#{self.pk} {self.case.case_id} -> {self.hospital.code} ({self.response_state})"
+
+
+class DispatchDecision(models.Model):
+    """Explicit dispatcher confirmation / authority decision record."""
+
+    class DecisionType(models.TextChoices):
+        CONFIRM_PLAN_A = "CONFIRM_PLAN_A", "Confirm Plan A"
+
+    case = models.ForeignKey(
+        EmergencyCase,
+        on_delete=models.CASCADE,
+        related_name="decisions",
+    )
+    selected_hospital = models.ForeignKey(
+        Hospital,
+        on_delete=models.PROTECT,
+        related_name="dispatch_decisions",
+    )
+    decision_type = models.CharField(max_length=32, choices=DecisionType.choices)
+    dispatcher = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="dispatch_decisions",
+    )
+    reason = models.CharField(max_length=240, blank=True)
+    unverified_acknowledged = models.BooleanField(default=False)
+    timestamp = models.DateTimeField(default=timezone.now)
+    idempotency_key = models.CharField(max_length=128, unique=True, null=True, blank=True)
+
+    class Meta:
+        ordering = ["timestamp", "id"]
+
+    def __str__(self) -> str:
+        return f"{self.decision_type} {self.case.case_id} -> {self.selected_hospital.code}"
 
 
 class AuditEvent(models.Model):

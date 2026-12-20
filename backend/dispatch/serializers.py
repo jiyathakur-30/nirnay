@@ -11,6 +11,7 @@ from dispatch.models import (
     DispatchCandidate,
     EmergencyCase,
     Hospital,
+    PreAlert,
     RankingSnapshot,
 )
 
@@ -270,3 +271,45 @@ class HospitalDetailSerializer(serializers.ModelSerializer):
             "updated_by": latest.updated_by,
             "simulated": latest.simulated,
         }
+
+
+class ConfirmPlanASerializer(serializers.Serializer):
+    acknowledge_unverified = serializers.BooleanField(required=False, default=False)
+
+
+class PreAlertRespondSerializer(serializers.Serializer):
+    action = serializers.CharField(max_length=16)
+    reason = serializers.CharField(max_length=32, required=False, allow_blank=True, default="")
+    note = serializers.CharField(max_length=240, required=False, allow_blank=True, default="")
+
+
+class PreAlertSerializer(serializers.ModelSerializer):
+    case_id = serializers.CharField(source="case.case_id", read_only=True)
+    hospital_code = serializers.CharField(source="hospital.code", read_only=True)
+    hospital_name = serializers.CharField(source="hospital.name", read_only=True)
+    hospital_short_name = serializers.CharField(source="hospital.short_name", read_only=True)
+    responded_by_username = serializers.CharField(
+        source="responded_by.username", read_only=True, default=None
+    )
+
+    class Meta:
+        model = PreAlert
+        fields = [
+            "id",
+            "case_id",
+            "hospital_code",
+            "hospital_name",
+            "hospital_short_name",
+            "plan_role",
+            "payload",
+            "sent_at",
+            "timeout_at",
+            "timeout_seconds",
+            "response_state",
+            "response_reason",
+            "response_note",
+            "responded_by_username",
+            "responded_at",
+            "unverified_acknowledged",
+            "simulated",
+        ]

@@ -7,7 +7,7 @@ with an explicit timezone-aware timestamp, versioned config, and OSRM RouteEstim
 from __future__ import annotations
 
 from dataclasses import asdict
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Mapping
 
 from django.conf import settings
@@ -18,10 +18,13 @@ from dispatch.models import (
     AuditEvent,
     ConfigVersion,
     DispatchCandidate,
+    DispatchDecision,
     EmergencyCase,
     Hospital,
+    PreAlert,
     RankingSnapshot,
     ReadinessReport,
+    UserProfile,
 )
 from dispatch.osrm import OSRMClient, OSRMUnavailableError
 from matching import (
@@ -39,6 +42,32 @@ from matching import (
 
 class ActiveConfigMissingError(RuntimeError):
     """Raised when no active ConfigVersion exists in PostgreSQL."""
+
+
+class PreAlertWorkflowError(RuntimeError):
+    """Structured workflow error carrying an HTTP-friendly code and status."""
+
+    def __init__(self, code: str, message: str, http_status: int = 400) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.http_status = http_status
+
+
+# Strict Spec §9.1 minimum pre-alert payload whitelist (zero patient PII).
+MINIMUM_PRE_ALERT_KEYS = frozenset(
+    {
+        "case_id",
+        "condition",
+        "severity",
+        "age_band",
+        "structured_vitals",
+        "required_capabilities",
+        "eta_minutes",
+        "ambulance_ref",
+        "case_ref",
+    }
+)
 
 
 def _map_icu_status(value: str) -> IcuStatus:
@@ -349,3 +378,383 @@ def run_case_ranking(
         )
 
     return snapshot, True
+
+
+def _build_minimum_pre_alert_payload(
+    case: EmergencyCase,
+    snapshot: RankingSnapshot,
+    plan_a_candidate: DispatchCandidate,
+) -> dict:
+    """Build strictly minimal pre-alert payload per Spec §9.1 (no PII fields)."""
+    payload = {
+        "case_id": case.case_id,
+        "condition": case.condition,
+        "severity": case.severity,
+        "age_band": case.age_band,
+        "structured_vitals": dict(case.structured_vitals or {}),
+        "required_capabilities": list(snapshot.required_static_capabilities or []),
+        "eta_minutes": (
+            round(float(plan_a_candidate.eta_minutes), 2)
+            if plan_a_candidate.eta_minutes is not None
+            else None
+        ),
+        "ambulance_ref": case.ambulance.call_sign if case.ambulance_id else None,
+        "case_ref": case.case_id,
+    }
+    extra = set(payload.keys()) - MINIMUM_PRE_ALERT_KEYS
+    if extra:
+        raise PreAlertWorkflowError("INVALID_PAYLOAD", f"Disallowed payload keys: {sorted(extra)}", 500)
+    return payload
+
+
+def expire_overdue_pre_alerts(
+    *,
+    now: datetime | None = None,
+    case: EmergencyCase | None = None,
+    hospital: Hospital | None = None,
+) -> list[PreAlert]:
+    """Lazy-expiry timeout sweep (no Celery/Redis/WebSockets).
+
+    Transitions overdue PENDING pre-alerts to NO_REPLY without classifying them
+    as capacity declines, without switching destinations, and without altering
+    ambulance movement/status.
+    """
+    check_time = now if now is not None else timezone.now()
+    expired: list[PreAlert] = []
+    with transaction.atomic():
+        qs = PreAlert.objects.select_for_update(of=("self",)).select_related("case", "hospital").filter(
+            response_state=PreAlert.ResponseState.PENDING,
+            timeout_at__lte=check_time,
+        )
+        if case is not None:
+            qs = qs.filter(case=case)
+        if hospital is not None:
+            qs = qs.filter(hospital=hospital)
+
+        for alert in qs:
+            alert.response_state = PreAlert.ResponseState.NO_REPLY
+            alert.response_reason = ""
+            alert.responded_at = check_time
+            alert.save(update_fields=["response_state", "response_reason", "responded_at", "updated_at"])
+
+            # Never alter ambulance status or selected_hospital on timeout!
+            parent_case = alert.case
+            if parent_case.status == EmergencyCase.Status.PRE_ALERT_SENT:
+                parent_case.status = EmergencyCase.Status.NO_REPLY
+                parent_case.save(update_fields=["status", "updated_at"])
+
+            AuditEvent.objects.get_or_create(
+                idempotency_key=f"audit:timeout:{alert.pk}",
+                defaults={
+                    "event_type": "PRE_ALERT_TIMED_OUT_NO_REPLY",
+                    "actor": None,
+                    "actor_label": "system_timeout",
+                    "case": parent_case,
+                    "object_type": "PreAlert",
+                    "object_id": str(alert.pk),
+                    "timestamp": check_time,
+                    "payload": {
+                        "hospital_code": alert.hospital.code,
+                        "plan_role": alert.plan_role,
+                        "response_state": PreAlert.ResponseState.NO_REPLY,
+                        "classified_as_capacity_decline": False,
+                        "destination_changed": False,
+                        "ambulance_held": False,
+                        "timeout_seconds": alert.timeout_seconds,
+                    },
+                },
+            )
+            expired.append(alert)
+    return expired
+
+
+def confirm_plan_a(
+    case: EmergencyCase,
+    actor,
+    *,
+    acknowledge_unverified: bool = False,
+    idempotency_key: str | None = None,
+    now: datetime | None = None,
+) -> tuple[PreAlert, bool]:
+    """Dispatcher confirms Plan A and creates exactly one Plan A PreAlert.
+
+    Never alters ambulance movement/status and never contacts Plan B.
+    """
+    if idempotency_key:
+        existing_by_key = (
+            PreAlert.objects.filter(idempotency_key=idempotency_key)
+            .select_related("case", "hospital", "snapshot")
+            .first()
+        )
+        if existing_by_key is not None:
+            if existing_by_key.case_id != case.pk:
+                raise PreAlertWorkflowError(
+                    "IDEMPOTENCY_KEY_CONFLICT",
+                    "Idempotency key already used for a different case.",
+                    409,
+                )
+            return existing_by_key, False
+
+    eval_time = now if now is not None else timezone.now()
+    with transaction.atomic():
+        locked_case = EmergencyCase.objects.select_for_update(of=("self",)).select_related("ambulance").get(pk=case.pk)
+
+        existing_plan_a = (
+            PreAlert.objects.filter(case=locked_case, plan_role="Plan A")
+            .select_related("case", "hospital", "snapshot")
+            .first()
+        )
+        if existing_plan_a is not None:
+            return existing_plan_a, False
+
+        snapshot = (
+            RankingSnapshot.objects.filter(case=locked_case)
+            .select_related("config_version", "plan_a_hospital")
+            .order_by("-created_at", "-id")
+            .first()
+        )
+        if snapshot is None or snapshot.plan_a_hospital_id is None:
+            raise PreAlertWorkflowError(
+                "NO_PLAN_A",
+                "Cannot confirm Plan A: no ranked eligible hospital exists for this case.",
+                400,
+            )
+
+        plan_a_cand = (
+            DispatchCandidate.objects.filter(snapshot=snapshot, hospital=snapshot.plan_a_hospital)
+            .select_related("hospital")
+            .first()
+        )
+        if plan_a_cand is None:
+            raise PreAlertWorkflowError("NO_PLAN_A", "Plan A candidate record missing.", 500)
+
+        if plan_a_cand.freshness_state == "UNVERIFIED" and not acknowledge_unverified:
+            raise PreAlertWorkflowError(
+                "UNVERIFIED_ACK_REQUIRED",
+                "Plan A readiness is UNVERIFIED. Explicit acknowledgement is required before confirmation.",
+                400,
+            )
+
+        workflow_cfg = snapshot.config_version.payload.get("workflow", {})
+        timeout_seconds = int(workflow_cfg.get("pre_alert_timeout_sec", 60))
+        timeout_at = eval_time + timedelta(seconds=timeout_seconds)
+
+        payload = _build_minimum_pre_alert_payload(locked_case, snapshot, plan_a_cand)
+
+        decision = DispatchDecision.objects.create(
+            case=locked_case,
+            selected_hospital=snapshot.plan_a_hospital,
+            decision_type=DispatchDecision.DecisionType.CONFIRM_PLAN_A,
+            dispatcher=actor,
+            unverified_acknowledged=bool(acknowledge_unverified),
+            timestamp=eval_time,
+            idempotency_key=f"decision:{idempotency_key}" if idempotency_key else None,
+        )
+
+        pre_alert = PreAlert.objects.create(
+            case=locked_case,
+            hospital=snapshot.plan_a_hospital,
+            snapshot=snapshot,
+            plan_role="Plan A",
+            payload=payload,
+            sent_at=eval_time,
+            timeout_at=timeout_at,
+            timeout_seconds=timeout_seconds,
+            response_state=PreAlert.ResponseState.PENDING,
+            unverified_acknowledged=bool(acknowledge_unverified),
+            idempotency_key=idempotency_key,
+            simulated=True,
+        )
+
+        # Assign selected_hospital & case status ONLY — ambulance status is strictly untouched!
+        locked_case.selected_hospital = snapshot.plan_a_hospital
+        locked_case.status = EmergencyCase.Status.PRE_ALERT_SENT
+        locked_case.save(update_fields=["selected_hospital", "status", "updated_at"])
+
+        AuditEvent.objects.create(
+            event_type="PLAN_A_CONFIRMED",
+            actor=actor,
+            actor_label=actor.username,
+            case=locked_case,
+            object_type="DispatchDecision",
+            object_id=str(decision.pk),
+            timestamp=eval_time,
+            idempotency_key=f"audit:confirm:{idempotency_key}" if idempotency_key else None,
+            payload={
+                "hospital_code": snapshot.plan_a_hospital.code,
+                "snapshot_id": snapshot.pk,
+                "unverified_acknowledged": bool(acknowledge_unverified),
+                "ambulance_held": False,
+            },
+        )
+        AuditEvent.objects.create(
+            event_type="PRE_ALERT_CREATED",
+            actor=actor,
+            actor_label=actor.username,
+            case=locked_case,
+            object_type="PreAlert",
+            object_id=str(pre_alert.pk),
+            timestamp=eval_time,
+            idempotency_key=f"audit:prealert:{idempotency_key}" if idempotency_key else None,
+            payload={
+                "hospital_code": snapshot.plan_a_hospital.code,
+                "plan_role": "Plan A",
+                "timeout_seconds": timeout_seconds,
+                "timeout_at": timeout_at.isoformat(),
+                "payload_keys": sorted(payload.keys()),
+                "simulated": True,
+            },
+        )
+
+    return pre_alert, True
+
+
+def respond_to_pre_alert(
+    pre_alert_id: int,
+    actor,
+    *,
+    action: str,
+    reason: str | None = None,
+    note: str = "",
+    idempotency_key: str | None = None,
+    now: datetime | None = None,
+) -> tuple[PreAlert, bool]:
+    """Record an authorised hospital's Accept or Decline response.
+
+    Enforces hospital ownership, blocks manual NO_REPLY, requires CAPACITY/CAPABILITY
+    reason for Decline, rejects duplicate or post-timeout responses, and never alters
+    ambulance status or destination.
+    """
+    eval_time = now if now is not None else timezone.now()
+    # First sweep overdue pre-alerts so timed-out alerts cannot be answered late.
+    expire_overdue_pre_alerts(now=eval_time)
+
+    try:
+        profile = actor.profile
+    except UserProfile.DoesNotExist:
+        profile = None
+
+    if profile is None or profile.role != UserProfile.Role.HOSPITAL or profile.hospital_id is None:
+        raise PreAlertWorkflowError("FORBIDDEN", "Only assigned hospital users may respond to pre-alerts.", 403)
+
+    norm_action = (action or "").strip().upper()
+    norm_reason = (reason or "").strip().upper()
+
+    if norm_action == "NO_REPLY":
+        raise PreAlertWorkflowError(
+            "MANUAL_NO_REPLY_FORBIDDEN",
+            "No Reply is a system timeout state and cannot be submitted manually.",
+            400,
+        )
+    if norm_action not in {"ACCEPT", "DECLINE"}:
+        raise PreAlertWorkflowError(
+            "INVALID_ACTION",
+            "Action must be ACCEPT or DECLINE.",
+            400,
+        )
+    if norm_action == "DECLINE" and norm_reason not in {"CAPACITY", "CAPABILITY"}:
+        raise PreAlertWorkflowError(
+            "INVALID_DECLINE_REASON",
+            "Decline requires a valid reason: CAPACITY or CAPABILITY.",
+            400,
+        )
+
+    with transaction.atomic():
+        alert = (
+            PreAlert.objects.select_for_update(of=("self",))
+            .select_related("case", "hospital", "snapshot")
+            .filter(pk=pre_alert_id)
+            .first()
+        )
+        if alert is None:
+            raise PreAlertWorkflowError("NOT_FOUND", "Pre-alert not found.", 404)
+
+        if alert.hospital_id != profile.hospital_id:
+            raise PreAlertWorkflowError(
+                "WRONG_HOSPITAL",
+                "You cannot respond to a pre-alert assigned to another hospital.",
+                403,
+            )
+
+        # Idempotent replay if the same key was already recorded for this response
+        if idempotency_key:
+            replayed = AuditEvent.objects.filter(
+                idempotency_key=f"audit:response:{idempotency_key}",
+                object_type="PreAlert",
+                object_id=str(alert.pk),
+            ).exists()
+            if replayed:
+                return alert, False
+
+        if alert.response_state == PreAlert.ResponseState.NO_REPLY:
+            raise PreAlertWorkflowError(
+                "PRE_ALERT_TIMED_OUT",
+                "This pre-alert has timed out (No Reply) and can no longer be answered.",
+                409,
+            )
+        if alert.response_state != PreAlert.ResponseState.PENDING:
+            raise PreAlertWorkflowError(
+                "ALREADY_RESPONDED",
+                f"This pre-alert already has a recorded response ({alert.response_state}).",
+                409,
+            )
+
+        clean_note = (note or "").strip()[:240]
+        if norm_action == "ACCEPT":
+            new_state = PreAlert.ResponseState.ACCEPTED
+            stored_reason = ""
+            case_status = EmergencyCase.Status.ACCEPTED
+            event_type = "HOSPITAL_ACCEPTED"
+        elif norm_reason == "CAPACITY":
+            new_state = PreAlert.ResponseState.DECLINED_CAPACITY
+            stored_reason = "CAPACITY"
+            case_status = EmergencyCase.Status.DECLINED_CAPACITY
+            event_type = "HOSPITAL_DECLINED_CAPACITY"
+        else:
+            new_state = PreAlert.ResponseState.DECLINED_CAPABILITY
+            stored_reason = "CAPABILITY"
+            case_status = EmergencyCase.Status.DECLINED_CAPABILITY
+            event_type = "HOSPITAL_DECLINED_CAPABILITY"
+
+        alert.response_state = new_state
+        alert.response_reason = stored_reason
+        alert.response_note = clean_note
+        alert.responded_by = actor
+        alert.responded_at = eval_time
+        alert.save(
+            update_fields=[
+                "response_state",
+                "response_reason",
+                "response_note",
+                "responded_by",
+                "responded_at",
+                "updated_at",
+            ]
+        )
+
+        # Never modify ambulance status or auto-switch selected_hospital!
+        parent_case = alert.case
+        parent_case.status = case_status
+        parent_case.save(update_fields=["status", "updated_at"])
+
+        AuditEvent.objects.create(
+            event_type=event_type,
+            actor=actor,
+            actor_label=actor.username,
+            case=parent_case,
+            object_type="PreAlert",
+            object_id=str(alert.pk),
+            timestamp=eval_time,
+            idempotency_key=f"audit:response:{idempotency_key}" if idempotency_key else None,
+            payload={
+                "hospital_code": alert.hospital.code,
+                "plan_role": alert.plan_role,
+                "response_state": new_state,
+                "response_reason": stored_reason or None,
+                "response_note": clean_note or None,
+                "destination_changed": False,
+                "ambulance_held": False,
+            },
+        )
+
+    return alert, True

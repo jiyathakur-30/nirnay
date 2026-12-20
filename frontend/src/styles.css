@@ -597,6 +597,79 @@ select {
   user-select: none;
 }
 
+/* ---- Phase 4: Plan A Confirmation & Hospital Inbox ---- */
+.confirm-box {
+  margin: 0 0 0.85rem;
+  padding: 0.7rem;
+  background: var(--surface-alt);
+  border: 1px solid var(--gold-dim);
+  border-radius: var(--radius);
+}
+
+.ack-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  font-size: 11.5px;
+  color: #ebd0a0;
+  margin-bottom: 0.55rem;
+  cursor: pointer;
+}
+
+.ack-row input {
+  margin-top: 2px;
+}
+
+.inbox-shell {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 1.25rem;
+  background: var(--bg);
+}
+
+.inbox-container {
+  max-width: 780px;
+  margin: 0 auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 1.1rem 1.25rem;
+}
+
+.inbox-card {
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: 0.85rem;
+}
+
+.inbox-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.btn-accept {
+  background: var(--live);
+  color: #0e1013;
+  border-color: var(--live);
+}
+
+.btn-accept:hover:not(:disabled) {
+  background: #7eb893;
+}
+
+.btn-decline {
+  background: transparent;
+  color: #e6aaaa;
+  border-color: rgba(196, 98, 98, 0.55);
+}
+
+.btn-decline:hover:not(:disabled) {
+  background: var(--danger-bg);
+}
+
 /* ---- Ranking Cards ---- */
 .plan-grid {
   display: grid;

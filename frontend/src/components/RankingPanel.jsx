@@ -1,4 +1,5 @@
 import React from "react";
+import PlanAConfirmCard from "./PlanAConfirmCard.jsx";
 import WhyHospitalPanel from "./WhyHospitalPanel.jsx";
 
 function freshnessPillClass(state) {
@@ -38,6 +39,7 @@ function formatPlanSummary(ranking) {
 }
 
 export default function RankingPanel({
+  activeCase,
   ranking,
   rankingLoading,
   rankingError,
@@ -46,6 +48,10 @@ export default function RankingPanel({
   onSelectHospital,
   onRefreshRanking,
   hasActiveCase,
+  preAlert,
+  onConfirmPlanA,
+  confirmLoading,
+  confirmError,
 }) {
   const allRows = ranking
     ? [...(ranking.eligible || []), ...(ranking.excluded || [])]
@@ -170,6 +176,15 @@ export default function RankingPanel({
           </div>
 
           {planSummary && <p className="summary-line">{planSummary}</p>}
+
+          <PlanAConfirmCard
+            activeCase={activeCase}
+            ranking={ranking}
+            preAlert={preAlert}
+            onConfirmPlanA={onConfirmPlanA}
+            confirmLoading={confirmLoading}
+            confirmError={confirmError}
+          />
         </>
       )}
 

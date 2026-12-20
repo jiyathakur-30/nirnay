@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import io
 import json
+from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 
@@ -16,13 +18,16 @@ from dispatch.models import (
     Ambulance,
     AuditEvent,
     ConfigVersion,
+    DispatchDecision,
     EmergencyCase,
     Hospital,
     HospitalCapability,
+    PreAlert,
     RankingSnapshot,
     ReadinessReport,
 )
 from dispatch.osrm import OSRMClient, OSRMRoute, OSRMUnavailableError
+from dispatch.services import MINIMUM_PRE_ALERT_KEYS, expire_overdue_pre_alerts
 
 
 def _fake_routes_for_hospitals(origin_lat, origin_lon, hospitals):
@@ -333,3 +338,224 @@ class Phase2BackendTests(TestCase):
         # Logout revokes token
         self.assertEqual(disp.post("/api/auth/logout/").status_code, 200)
         self.assertEqual(disp.get("/api/auth/me/").status_code, 401)
+
+
+class Phase4PreAlertLoopTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        with patch.dict("os.environ", {"DEMO_USER_PASSWORD": "test-only-demo-password"}):
+            call_command("seed_demo", stdout=io.StringIO())
+        user_model = get_user_model()
+        cls.dispatcher = user_model.objects.get(username="dispatcher")
+        cls.h01_user = user_model.objects.get(username="hospital_H01")
+        cls.h02_user = user_model.objects.get(username="hospital_H02")
+        cls.disp_token = Token.objects.get(user=cls.dispatcher).key
+        cls.h01_token = Token.objects.get(user=cls.h01_user).key
+        cls.h02_token = Token.objects.get(user=cls.h02_user).key
+
+    def _client(self, token: str | None = None) -> APIClient:
+        c = APIClient()
+        if token:
+            c.credentials(HTTP_AUTHORIZATION=f"Token {token}")
+        return c
+
+    def _create_and_rank(self, case_id: str = "CASE-P4-1"):
+        disp = self._client(self.disp_token)
+        r_create = disp.post(
+            "/api/cases/",
+            {
+                "case_id": case_id,
+                "pickup_lat": 19.0176,
+                "pickup_lon": 72.8428,
+                "condition": "trauma",
+                "age_band": "18-39",
+                "severity": "high",
+                "structured_vitals": {"hr": 115, "spo2": 94},
+                "ambulance_call_sign": "AMB-01",
+            },
+            format="json",
+        )
+        self.assertEqual(r_create.status_code, 201)
+        with patch(
+            "dispatch.osrm.OSRMClient.fetch_routes_for_hospitals",
+            side_effect=lambda origin_lat, origin_lon, hospitals: _fake_routes_for_hospitals(
+                origin_lat, origin_lon, hospitals
+            ),
+        ):
+            r_rank = disp.post(f"/api/cases/{case_id}/rank/", {}, format="json")
+        self.assertEqual(r_rank.status_code, 201)
+        return disp, r_rank.data
+
+    def test_confirm_plan_a_creates_single_minimal_pre_alert_and_keeps_ambulance_free(self):
+        amb = Ambulance.objects.get(call_sign="AMB-01")
+        amb.status = "EN_ROUTE"
+        amb.save(update_fields=["status"])
+
+        disp, rank_data = self._create_and_rank("CASE-P4-CONFIRM")
+        plan_a_code = rank_data["plan_a"]["hospital_code"]
+
+        # First confirm creates exactly 1 PreAlert & 1 DispatchDecision
+        r1 = disp.post(
+            "/api/cases/CASE-P4-CONFIRM/confirm-plan-a/",
+            {},
+            format="json",
+            HTTP_IDEMPOTENCY_KEY="idem-confirm-1",
+        )
+        # Replaying same key AND calling without key both keep count == 1
+        r2 = disp.post(
+            "/api/cases/CASE-P4-CONFIRM/confirm-plan-a/",
+            {},
+            format="json",
+            HTTP_IDEMPOTENCY_KEY="idem-confirm-1",
+        )
+        r3 = disp.post("/api/cases/CASE-P4-CONFIRM/confirm-plan-a/", {}, format="json")
+
+        self.assertEqual(r1.status_code, 201)
+        self.assertEqual(r2.status_code, 200)
+        self.assertTrue(r2.data["idempotent_replay"])
+        self.assertEqual(r3.status_code, 200)
+        self.assertEqual(PreAlert.objects.filter(case__case_id="CASE-P4-CONFIRM").count(), 1)
+        self.assertEqual(DispatchDecision.objects.filter(case__case_id="CASE-P4-CONFIRM").count(), 1)
+
+        # Minimum payload check (Spec §9.1: zero PII keys)
+        payload = r1.data["payload"]
+        self.assertEqual(set(payload.keys()), MINIMUM_PRE_ALERT_KEYS)
+        self.assertEqual(r1.data["hospital_code"], plan_a_code)
+        self.assertEqual(r1.data["response_state"], "PENDING")
+        self.assertEqual(r1.data["timeout_seconds"], 60)
+
+        # Ambulance status untouched
+        amb.refresh_from_db()
+        self.assertEqual(amb.status, "EN_ROUTE")
+
+        # Audit records PLAN_A_CONFIRMED and PRE_ALERT_CREATED
+        events = list(
+            AuditEvent.objects.filter(case__case_id="CASE-P4-CONFIRM").values_list("event_type", flat=True)
+        )
+        self.assertIn("PLAN_A_CONFIRMED", events)
+        self.assertIn("PRE_ALERT_CREATED", events)
+
+    def test_unverified_plan_a_requires_acknowledgement(self):
+        disp, _ = self._create_and_rank("CASE-P4-UNV")
+        snap = RankingSnapshot.objects.get(case__case_id="CASE-P4-UNV")
+        # Mark Plan A candidate snapshot row UNVERIFIED
+        snap.candidates.filter(plan_role="Plan A").update(freshness_state="UNVERIFIED")
+
+        blocked = disp.post(
+            "/api/cases/CASE-P4-UNV/confirm-plan-a/",
+            {"acknowledge_unverified": False},
+            format="json",
+        )
+        self.assertEqual(blocked.status_code, 400)
+        self.assertEqual(blocked.data["error_code"], "UNVERIFIED_ACK_REQUIRED")
+        self.assertEqual(PreAlert.objects.filter(case__case_id="CASE-P4-UNV").count(), 0)
+
+        allowed = disp.post(
+            "/api/cases/CASE-P4-UNV/confirm-plan-a/",
+            {"acknowledge_unverified": True},
+            format="json",
+        )
+        self.assertEqual(allowed.status_code, 201)
+        self.assertTrue(allowed.data["unverified_acknowledged"])
+
+    def test_hospital_inbox_isolation_accept_and_decline_validations(self):
+        disp, rank_data = self._create_and_rank("CASE-P4-RESP")
+        self.assertEqual(rank_data["plan_a"]["hospital_code"], "H01")
+        created = disp.post("/api/cases/CASE-P4-RESP/confirm-plan-a/", {}, format="json")
+        alert_id = created.data["id"]
+
+        h01 = self._client(self.h01_token)
+        h02 = self._client(self.h02_token)
+
+        # H01 sees only its pre-alert; H02 sees empty inbox; Dispatcher forbidden from hospital inbox
+        self.assertEqual(len(h01.get("/api/hospital/inbox/").data["pre_alerts"]), 1)
+        self.assertEqual(len(h02.get("/api/hospital/inbox/").data["pre_alerts"]), 0)
+        self.assertEqual(disp.get("/api/hospital/inbox/").status_code, 403)
+
+        # Wrong hospital rejected (403)
+        wrong_h = h02.post(f"/api/pre-alerts/{alert_id}/respond/", {"action": "ACCEPT"}, format="json")
+        self.assertEqual(wrong_h.status_code, 403)
+
+        # Manual NO_REPLY rejected (400)
+        manual_nr = h01.post(f"/api/pre-alerts/{alert_id}/respond/", {"action": "NO_REPLY"}, format="json")
+        self.assertEqual(manual_nr.status_code, 400)
+
+        # Decline without valid reason rejected (400)
+        bad_decline = h01.post(
+            f"/api/pre-alerts/{alert_id}/respond/", {"action": "DECLINE", "reason": ""}, format="json"
+        )
+        self.assertEqual(bad_decline.status_code, 400)
+
+        # Accept works, duplicate response rejected (409), ambulance unchanged
+        amb_before = Ambulance.objects.get(call_sign="AMB-01").status
+        accept = h01.post(
+            f"/api/pre-alerts/{alert_id}/respond/",
+            {"action": "ACCEPT", "note": "Trauma bay ready"},
+            format="json",
+            HTTP_IDEMPOTENCY_KEY="resp-accept-1",
+        )
+        self.assertEqual(accept.status_code, 200)
+        self.assertEqual(accept.data["response_state"], "ACCEPTED")
+        self.assertEqual(Ambulance.objects.get(call_sign="AMB-01").status, amb_before)
+
+        dup = h01.post(f"/api/pre-alerts/{alert_id}/respond/", {"action": "DECLINE", "reason": "CAPACITY"}, format="json")
+        self.assertEqual(dup.status_code, 409)
+
+        # Both decline reasons work on separate cases & never auto-contact Plan B
+        for cid, reason, expected_state, expected_event in [
+            ("CASE-P4-DCAP", "CAPACITY", "DECLINED_CAPACITY", "HOSPITAL_DECLINED_CAPACITY"),
+            ("CASE-P4-DCAB", "CAPABILITY", "DECLINED_CAPABILITY", "HOSPITAL_DECLINED_CAPABILITY"),
+        ]:
+            self._create_and_rank(cid)
+            pa = disp.post(f"/api/cases/{cid}/confirm-plan-a/", {}, format="json").data
+            resp = h01.post(
+                f"/api/pre-alerts/{pa['id']}/respond/",
+                {"action": "DECLINE", "reason": reason},
+                format="json",
+            )
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.data["response_state"], expected_state)
+            self.assertEqual(PreAlert.objects.filter(case__case_id=cid).count(), 1)  # no Plan B pre-alert
+            self.assertEqual(EmergencyCase.objects.get(case_id=cid).selected_hospital.code, "H01")  # no auto switch
+            self.assertTrue(AuditEvent.objects.filter(case__case_id=cid, event_type=expected_event).exists())
+
+    def test_timeout_becomes_no_reply_not_capacity_decline_and_ambulance_unchanged(self):
+        amb = Ambulance.objects.get(call_sign="AMB-01")
+        amb.status = "EN_ROUTE"
+        amb.save(update_fields=["status"])
+
+        disp, _ = self._create_and_rank("CASE-P4-TIMEOUT")
+        pa = disp.post("/api/cases/CASE-P4-TIMEOUT/confirm-plan-a/", {}, format="json").data
+        alert_id = pa["id"]
+
+        # Simulate elapsed timeout (>60s) without sleeping
+        future_time = timezone.now() + timedelta(seconds=61)
+        expired = expire_overdue_pre_alerts(now=future_time)
+        self.assertEqual([a.pk for a in expired], [alert_id])
+
+        alert = PreAlert.objects.get(pk=alert_id)
+        self.assertEqual(alert.response_state, PreAlert.ResponseState.NO_REPLY)
+        self.assertNotEqual(alert.response_state, PreAlert.ResponseState.DECLINED_CAPACITY)
+        self.assertEqual(alert.response_reason, "")
+
+        # Late response rejected (409)
+        h01 = self._client(self.h01_token)
+        late = h01.post(f"/api/pre-alerts/{alert_id}/respond/", {"action": "ACCEPT"}, format="json")
+        self.assertEqual(late.status_code, 409)
+
+        # Ambulance & destination unchanged; no Plan B contacted
+        amb.refresh_from_db()
+        self.assertEqual(amb.status, "EN_ROUTE")
+        parent_case = EmergencyCase.objects.get(case_id="CASE-P4-TIMEOUT")
+        self.assertEqual(parent_case.status, EmergencyCase.Status.NO_REPLY)
+        self.assertEqual(parent_case.selected_hospital.code, "H01")
+        self.assertEqual(PreAlert.objects.filter(case=parent_case).count(), 1)
+
+        # Audit event explicitly marks not classified as capacity decline
+        evt = AuditEvent.objects.get(case=parent_case, event_type="PRE_ALERT_TIMED_OUT_NO_REPLY")
+        self.assertFalse(evt.payload["classified_as_capacity_decline"])
+
+        # Dispatcher alerts feed includes timeout event
+        feed = disp.get("/api/dispatch/alerts/")
+        self.assertEqual(feed.status_code, 200)
+        self.assertTrue(any(e["event_type"] == "PRE_ALERT_TIMED_OUT_NO_REPLY" for e in feed.data["alerts"]))

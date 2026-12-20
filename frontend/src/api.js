@@ -157,3 +157,33 @@ export function fetchRankedHospitals(caseId, onUnauthorized) {
 export function fetchCaseAudit(caseId, onUnauthorized) {
   return request(`/cases/${encodeURIComponent(caseId)}/audit/`, { onUnauthorized });
 }
+
+export function confirmPlanA(caseId, acknowledgeUnverified, idempotencyKey, onUnauthorized) {
+  return request(`/cases/${encodeURIComponent(caseId)}/confirm-plan-a/`, {
+    method: "POST",
+    body: { acknowledge_unverified: Boolean(acknowledgeUnverified) },
+    headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {},
+    onUnauthorized,
+  });
+}
+
+export function fetchCasePreAlerts(caseId, onUnauthorized) {
+  return request(`/cases/${encodeURIComponent(caseId)}/pre-alerts/`, { onUnauthorized });
+}
+
+export function fetchHospitalInbox(onUnauthorized) {
+  return request("/hospital/inbox/", { onUnauthorized });
+}
+
+export function respondToPreAlert(preAlertId, { action, reason = "", note = "" }, idempotencyKey, onUnauthorized) {
+  return request(`/pre-alerts/${encodeURIComponent(preAlertId)}/respond/`, {
+    method: "POST",
+    body: { action, reason, note },
+    headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {},
+    onUnauthorized,
+  });
+}
+
+export function fetchDispatchAlerts(onUnauthorized) {
+  return request("/dispatch/alerts/", { onUnauthorized });
+}

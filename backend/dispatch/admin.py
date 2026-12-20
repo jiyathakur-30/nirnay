@@ -5,9 +5,11 @@ from dispatch.models import (
     AuditEvent,
     ConfigVersion,
     DispatchCandidate,
+    DispatchDecision,
     EmergencyCase,
     Hospital,
     HospitalCapability,
+    PreAlert,
     RankingSnapshot,
     ReadinessReport,
     UserProfile,
@@ -35,3 +37,5 @@ admin.site.register(Ambulance)
 admin.site.register(EmergencyCase)
 admin.site.register(RankingSnapshot)
 admin.site.register(DispatchCandidate)
+admin.site.register(PreAlert)
+admin.site.register(DispatchDecision)

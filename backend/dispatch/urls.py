@@ -6,13 +6,18 @@ from dispatch.views import (
     AuthLogoutView,
     AuthMeView,
     CaseAuditView,
+    CaseConfirmPlanAView,
     CaseCreateView,
     CaseDetailView,
+    CasePreAlertsView,
     CaseRankedHospitalsView,
     CaseRankView,
     ConfigVersionView,
+    DispatchAlertsView,
     HospitalDetailView,
+    HospitalInboxView,
     HospitalListView,
+    PreAlertRespondView,
 )
 
 urlpatterns = [
@@ -27,7 +32,24 @@ urlpatterns = [
         CaseRankedHospitalsView.as_view(),
         name="case-ranked-hospitals",
     ),
+    path(
+        "cases/<str:case_id>/confirm-plan-a/",
+        CaseConfirmPlanAView.as_view(),
+        name="case-confirm-plan-a",
+    ),
+    path(
+        "cases/<str:case_id>/pre-alerts/",
+        CasePreAlertsView.as_view(),
+        name="case-pre-alerts",
+    ),
     path("cases/<str:case_id>/audit/", CaseAuditView.as_view(), name="case-audit"),
+    path("hospital/inbox/", HospitalInboxView.as_view(), name="hospital-inbox"),
+    path(
+        "pre-alerts/<int:pre_alert_id>/respond/",
+        PreAlertRespondView.as_view(),
+        name="pre-alert-respond",
+    ),
+    path("dispatch/alerts/", DispatchAlertsView.as_view(), name="dispatch-alerts"),
     path("config/version/", ConfigVersionView.as_view(), name="config-version"),
     path("hospitals/", HospitalListView.as_view(), name="hospital-list"),
     path("hospitals/<str:code>/", HospitalDetailView.as_view(), name="hospital-detail"),

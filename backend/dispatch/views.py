@@ -10,12 +10,13 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from dispatch.models import Ambulance, AuditEvent, EmergencyCase, Hospital, RankingSnapshot
+from dispatch.models import Ambulance, AuditEvent, EmergencyCase, Hospital, PreAlert, RankingSnapshot
 from dispatch.osrm import OSRMUnavailableError
 from dispatch.permissions import (
     CanAccessCase,
     CanAccessHospital,
     IsDispatcherOrAdmin,
+    IsHospitalUser,
     get_user_profile,
 )
 from dispatch.serializers import (
@@ -23,12 +24,19 @@ from dispatch.serializers import (
     CaseCreateSerializer,
     CaseDetailSerializer,
     ConfigVersionSerializer,
+    ConfirmPlanASerializer,
     HospitalDetailSerializer,
+    PreAlertRespondSerializer,
+    PreAlertSerializer,
     RankingSnapshotSerializer,
 )
 from dispatch.services import (
     ActiveConfigMissingError,
+    PreAlertWorkflowError,
+    confirm_plan_a,
+    expire_overdue_pre_alerts,
     get_active_config_version,
+    respond_to_pre_alert,
     run_case_ranking,
 )
 
@@ -92,6 +100,8 @@ class CaseDetailView(APIView):
     def get(self, request, case_id: str):
         case = get_object_or_404(EmergencyCase, case_id=case_id)
         self.check_object_permissions(request, case)
+        expire_overdue_pre_alerts(case=case)
+        case.refresh_from_db()
         return Response(CaseDetailSerializer(case).data)
 
 
@@ -167,6 +177,7 @@ class CaseAuditView(APIView):
 
     def get(self, request, case_id: str):
         case = get_object_or_404(EmergencyCase, case_id=case_id)
+        expire_overdue_pre_alerts(case=case)
         events = AuditEvent.objects.filter(case=case).order_by("timestamp", "id")
         return Response(
             {
@@ -302,3 +313,119 @@ class AuthMeView(APIView):
 
     def get(self, request):
         return Response(_serialize_auth_user(request.user))
+
+
+class CaseConfirmPlanAView(APIView):
+    """POST /api/cases/{case_id}/confirm-plan-a/ — explicit dispatcher confirmation."""
+
+    permission_classes = [IsAuthenticated, IsDispatcherOrAdmin]
+
+    def post(self, request, case_id: str):
+        case = get_object_or_404(EmergencyCase, case_id=case_id)
+        serializer = ConfirmPlanASerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        idem_key = _extract_idempotency_key(request)
+        try:
+            pre_alert, created = confirm_plan_a(
+                case=case,
+                actor=request.user,
+                acknowledge_unverified=serializer.validated_data["acknowledge_unverified"],
+                idempotency_key=idem_key,
+            )
+        except PreAlertWorkflowError as exc:
+            return Response(
+                {"error_code": exc.code, "detail": exc.message},
+                status=exc.http_status,
+            )
+        data = PreAlertSerializer(pre_alert).data
+        data["idempotent_replay"] = not created
+        return Response(data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+
+class CasePreAlertsView(APIView):
+    """GET /api/cases/{case_id}/pre-alerts/ — dispatcher view of pre-alerts for a case."""
+
+    permission_classes = [IsAuthenticated, IsDispatcherOrAdmin]
+
+    def get(self, request, case_id: str):
+        case = get_object_or_404(EmergencyCase, case_id=case_id)
+        expire_overdue_pre_alerts(case=case)
+        alerts = (
+            PreAlert.objects.filter(case=case)
+            .select_related("case", "hospital", "responded_by")
+            .order_by("-sent_at", "-id")
+        )
+        return Response(PreAlertSerializer(alerts, many=True).data)
+
+
+class HospitalInboxView(APIView):
+    """GET /api/hospital/inbox/ — hospital user sees strictly their own pre-alerts."""
+
+    permission_classes = [IsAuthenticated, IsHospitalUser]
+
+    def get(self, request):
+        profile = get_user_profile(request.user)
+        expire_overdue_pre_alerts(hospital=profile.hospital)
+        alerts = (
+            PreAlert.objects.filter(hospital_id=profile.hospital_id)
+            .select_related("case", "hospital", "responded_by")
+            .order_by("-sent_at", "-id")
+        )
+        return Response(
+            {
+                "hospital_code": profile.hospital.code,
+                "hospital_name": profile.hospital.name,
+                "pre_alerts": PreAlertSerializer(alerts, many=True).data,
+            }
+        )
+
+
+class PreAlertRespondView(APIView):
+    """POST /api/pre-alerts/{pre_alert_id}/respond/ — hospital Accept / Decline action."""
+
+    permission_classes = [IsAuthenticated, IsHospitalUser]
+
+    def post(self, request, pre_alert_id: int):
+        serializer = PreAlertRespondSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        idem_key = _extract_idempotency_key(request)
+        try:
+            alert, created = respond_to_pre_alert(
+                pre_alert_id=pre_alert_id,
+                actor=request.user,
+                action=serializer.validated_data["action"],
+                reason=serializer.validated_data.get("reason", ""),
+                note=serializer.validated_data.get("note", ""),
+                idempotency_key=idem_key,
+            )
+        except PreAlertWorkflowError as exc:
+            return Response(
+                {"error_code": exc.code, "detail": exc.message},
+                status=exc.http_status,
+            )
+        data = PreAlertSerializer(alert).data
+        data["idempotent_replay"] = not created
+        return Response(data, status=status.HTTP_200_OK)
+
+
+class DispatchAlertsView(APIView):
+    """GET /api/dispatch/alerts/ — dispatcher feed of recent responses & timeouts."""
+
+    permission_classes = [IsAuthenticated, IsDispatcherOrAdmin]
+
+    def get(self, request):
+        expire_overdue_pre_alerts()
+        recent = (
+            AuditEvent.objects.filter(
+                event_type__in=[
+                    "PRE_ALERT_CREATED",
+                    "HOSPITAL_ACCEPTED",
+                    "HOSPITAL_DECLINED_CAPACITY",
+                    "HOSPITAL_DECLINED_CAPABILITY",
+                    "PRE_ALERT_TIMED_OUT_NO_REPLY",
+                ]
+            )
+            .select_related("case")
+            .order_by("-timestamp", "-id")[:25]
+        )
+        return Response({"alerts": AuditEventSerializer(recent, many=True).data})

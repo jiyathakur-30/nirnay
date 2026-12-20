@@ -59,6 +59,20 @@ class CanAccessCase(BasePermission):
         return False
 
 
+class IsHospitalUser(BasePermission):
+    """Restrict access strictly to authenticated Hospital users assigned to a hospital."""
+
+    message = "Hospital user role required."
+
+    def has_permission(self, request, view) -> bool:
+        profile = get_user_profile(request.user)
+        return (
+            profile is not None
+            and profile.role == UserProfile.Role.HOSPITAL
+            and profile.hospital_id is not None
+        )
+
+
 class CanAccessHospital(BasePermission):
     """Dispatchers/Admins can view all hospitals; Hospital users only their own hospital."""
 

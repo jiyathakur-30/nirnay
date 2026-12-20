@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   clearSession,
+  confirmPlanA,
   createCase,
   fetchAmbulances,
   fetchCase,
   fetchCaseAudit,
+  fetchCasePreAlerts,
   fetchConfigVersion,
   fetchHospitals,
   fetchMe,
@@ -17,6 +19,7 @@ import {
   saveSession,
 } from "./api.js";
 import CaseIntakeForm from "./components/CaseIntakeForm.jsx";
+import HospitalInbox from "./components/HospitalInbox.jsx";
 import LoginScreen from "./components/LoginScreen.jsx";
 import MumbaiMap from "./components/MumbaiMap.jsx";
 import RankingPanel from "./components/RankingPanel.jsx";
@@ -43,6 +46,9 @@ export default function App() {
   const [pickup, setPickup] = useState(DEFAULT_PICKUP);
   const [activeCase, setActiveCase] = useState(null);
   const [ranking, setRanking] = useState(null);
+  const [preAlerts, setPreAlerts] = useState([]);
+  const [confirmLoading, setConfirmLoading] = useState(false);
+  const [confirmError, setConfirmError] = useState("");
   const [auditEvents, setAuditEvents] = useState([]);
   const [selectedHospitalCode, setSelectedHospitalCode] = useState(null);
 
@@ -59,6 +65,8 @@ export default function App() {
     setUser(null);
     setActiveCase(null);
     setRanking(null);
+    setPreAlerts([]);
+    setConfirmError("");
     setAuditEvents([]);
     setSelectedHospitalCode(null);
     setSessionNotice(msg || "Session expired. Please sign in again.");
@@ -126,13 +134,15 @@ export default function App() {
 
     const pollOnce = async () => {
       try {
-        const [caseData, auditData] = await Promise.all([
+        const [caseData, auditData, alertsData] = await Promise.all([
           fetchCase(caseId, handleUnauthorized),
           fetchCaseAudit(caseId, handleUnauthorized),
+          fetchCasePreAlerts(caseId, handleUnauthorized),
         ]);
         if (cancelled) return;
         setActiveCase(caseData);
         setAuditEvents(auditData.events || []);
+        setPreAlerts(alertsData || []);
         setLastPollAt(new Date());
 
         try {
@@ -233,6 +243,8 @@ export default function App() {
       const created = await createCase(payload, makeIdempotencyKey("case"), handleUnauthorized);
       setActiveCase(created);
       setRanking(null);
+      setPreAlerts([]);
+      setConfirmError("");
       setSelectedHospitalCode(null);
       await executeRanking(created.case_id);
       return true;
@@ -244,9 +256,39 @@ export default function App() {
     }
   };
 
+  const handleConfirmPlanA = async (acknowledgeUnverified) => {
+    if (!activeCase?.case_id) return;
+    setConfirmLoading(true);
+    setConfirmError("");
+    try {
+      const created = await confirmPlanA(
+        activeCase.case_id,
+        acknowledgeUnverified,
+        makeIdempotencyKey(`confirm-${activeCase.case_id}`),
+        handleUnauthorized
+      );
+      setPreAlerts([created]);
+      const [caseData, auditData] = await Promise.all([
+        fetchCase(activeCase.case_id, handleUnauthorized),
+        fetchCaseAudit(activeCase.case_id, handleUnauthorized),
+      ]);
+      setActiveCase(caseData);
+      setAuditEvents(auditData.events || []);
+      setLastPollAt(new Date());
+    } catch (err) {
+      if (err.status !== 401) {
+        setConfirmError(err.message);
+      }
+    } finally {
+      setConfirmLoading(false);
+    }
+  };
+
   const handleResetCase = () => {
     setActiveCase(null);
     setRanking(null);
+    setPreAlerts([]);
+    setConfirmError("");
     setAuditEvents([]);
     setSelectedHospitalCode(null);
     setRankingError("");
@@ -274,6 +316,16 @@ export default function App() {
         error={loginError}
         loading={loginLoading}
         sessionNotice={sessionNotice}
+      />
+    );
+  }
+
+  if (user.role === "HOSPITAL") {
+    return (
+      <HospitalInbox
+        user={user}
+        onLogout={handleLogout}
+        onUnauthorized={handleUnauthorized}
       />
     );
   }
@@ -351,6 +403,7 @@ export default function App() {
           onSelectHospital={setSelectedHospitalCode}
         />
         <RankingPanel
+          activeCase={activeCase}
           ranking={ranking}
           rankingLoading={rankingLoading}
           rankingError={rankingError}
@@ -359,6 +412,10 @@ export default function App() {
           onSelectHospital={setSelectedHospitalCode}
           onRefreshRanking={() => activeCase && executeRanking(activeCase.case_id)}
           hasActiveCase={Boolean(activeCase)}
+          preAlert={preAlerts.find((p) => p.plan_role === "Plan A") || null}
+          onConfirmPlanA={handleConfirmPlanA}
+          confirmLoading={confirmLoading}
+          confirmError={confirmError}
         />
       </main>
     </div>
