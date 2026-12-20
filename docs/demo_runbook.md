@@ -24,16 +24,14 @@ Demo users are created by `seed_demo` / `reset_demo` with roles enforced server-
 Start isolated infrastructure (`nirnay_postgres` on `127.0.0.1:5434`, `nirnay_osrm` on `127.0.0.1:5000`):
 
 ```powershell
-Set-Location D:\nirnay
 docker compose up -d
 ```
 
 Reset **only** NIRNAY demo workflow records and restore the exact clean baseline:
 
 ```powershell
-Set-Location D:\nirnay\backend
-& D:\nirnay\.venv\Scripts\python.exe manage.py migrate
-& D:\nirnay\.venv\Scripts\python.exe manage.py reset_demo --confirm-reset-demo
+python backend/manage.py migrate
+python backend/manage.py reset_demo --confirm-reset-demo
 ```
 
 **What `reset_demo --confirm-reset-demo` changes (and does NOT change):**
@@ -47,11 +45,10 @@ Start the backend and frontend (two separate terminals):
 
 ```powershell
 # Terminal 1 — Django API (127.0.0.1:8000)
-Set-Location D:\nirnay\backend
-& D:\nirnay\.venv\Scripts\python.exe manage.py runserver 127.0.0.1:8000
+python backend/manage.py runserver 127.0.0.1:8000
 
 # Terminal 2 — Vite React UI (127.0.0.1:5173, proxies /api -> 127.0.0.1:8000)
-Set-Location D:\nirnay\frontend
+Set-Location frontend
 npm run dev -- --host 127.0.0.1 --port 5173
 ```
 
@@ -78,22 +75,20 @@ Open `http://127.0.0.1:5173`.
 
 ```powershell
 # Pure-Python matching + Phase 7 simulation tests (32 tests)
-Set-Location D:\nirnay
-& D:\nirnay\.venv\Scripts\python.exe -m pytest matching/tests sim/tests -v
+python -m pytest matching/tests sim/tests -v
 
 # Backend Django check, migrations check, and full API/RBAC/workflow tests (27 tests)
-Set-Location D:\nirnay\backend
-& D:\nirnay\.venv\Scripts\python.exe manage.py check
-& D:\nirnay\.venv\Scripts\python.exe manage.py makemigrations --check --dry-run
-& D:\nirnay\.venv\Scripts\python.exe manage.py test dispatch -v 2
+python backend/manage.py check
+python backend/manage.py makemigrations --check --dry-run
+python backend/manage.py test dispatch -v 2
 
 # Frontend production build
-Set-Location D:\nirnay\frontend
+Set-Location frontend
 npm run build
 
 # Reproduce Phase 7 simulation evaluation report (seed 20261220, cached OSRM)
-Set-Location D:\nirnay
-& D:\nirnay\.venv\Scripts\python.exe -m sim.evaluate
+Set-Location ..
+python -m sim.evaluate
 ```
 
 ## 5. Known Limitations & Troubleshooting

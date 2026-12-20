@@ -20,7 +20,7 @@
 - **Upstream `Last-Modified`:** `Sat, 19 Dec 2026 16:19:25 GMT` (internal OSM timestamp: `2026-12-19T00:00:00Z`)
 - **File size:** `26,776,086` bytes (`25.54 MB`)
 - **MD5 checksum (verified exact match):** `0647ff75a526df9df6371e6719f3a739`
-- **Local directory (gitignored):** `D:\nirnay\data\osrm\` (`157.5 MB` total after MLD preprocessing)
+- **Local directory (gitignored):** `data/osrm/` (`157.5 MB` total after MLD preprocessing)
 - **OSRM image:** `ghcr.io/project-osrm/osrm-backend:v5.27.1` (`sha256:855614a38f464b0558a2ad6eaa7cb8c139f39887da9b38b485ce453c6e6e6124`)
 - **Pipeline:** `osrm-extract -p /opt/car.lua` → `osrm-partition` → `osrm-customize` → `osrm-routed --algorithm mld /data/Bombay.osrm`
 - **Graph stats:** `2,518,081` raw nodes, `390,268` ways, `307` restrictions, `1,513,072` edge-based graph edges, `409,195` EBG nodes.

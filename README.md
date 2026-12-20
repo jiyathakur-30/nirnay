@@ -52,9 +52,9 @@ See [Prerequisites & Local Setup](#prerequisites--local-setup) below for full ma
 
 ## Prerequisites & Local Setup
 
-- **Python 3.12** with virtual environment at `D:\nirnay\.venv`
+- **Python 3.12** (with virtual environment `.venv/` in the repository root)
 - **Node.js 20+** and `npm`
-- **Docker Desktop** with Compose v2 (OSRM preprocessed files live under gitignored `data/osrm/`)
+- **Docker** (Desktop or Engine) with Compose v2 (preprocessed OSRM files live under gitignored `data/osrm/`)
 
 ### 1. Environment variables
 
@@ -76,41 +76,65 @@ Optional local/configurable variables (defaults shown from [backend/config/setti
 - `OSRM_TIMEOUT_SECONDS` (default `5.0`)
 - `CAPACITY_FLAG_THRESHOLD` (default `2`), `CAPACITY_FLAG_WINDOW_MINUTES` (default `30`), `SOFT_HOLD_ADVISORY_THRESHOLD` (default `1`)
 
-### 2. Start PostgreSQL & OSRM
+### 2. Full setup & run commands
 
-```powershell
-Set-Location D:\nirnay
+#### macOS / Linux (bash)
+
+```bash
+# Python environment (covers backend, matching, sim, and pytest)
+python3.12 -m venv .venv
+source .venv/bin/activate
+pip install -r backend/requirements.txt
+
+# Environment file & isolated infrastructure (Postgres 16 on 5434, OSRM on 5000)
+cp .env.example .env   # then edit POSTGRES_PASSWORD if desired
 docker compose up -d
-```
 
-NIRNAY binds PostgreSQL to `127.0.0.1:5434` and OSRM to `127.0.0.1:5000` to avoid conflicts with other local services.
+# Database migrations & seed (seed_demo is idempotent)
+python backend/manage.py migrate
+python backend/manage.py seed_demo
 
-### 3. Migrate & seed (or cleanly reset demo data)
+# Optional: reset ONLY NIRNAY demo workflow records and re-seed
+python backend/manage.py reset_demo --confirm-reset-demo
 
-```powershell
-Set-Location D:\nirnay\backend
-& D:\nirnay\.venv\Scripts\python.exe manage.py migrate
-
-# Idempotent seed (safe to run repeatedly; never deletes data)
-& D:\nirnay\.venv\Scripts\python.exe manage.py seed_demo
-
-# Explicit reset of ONLY NIRNAY demo workflow records + re-seed
-& D:\nirnay\.venv\Scripts\python.exe manage.py reset_demo --confirm-reset-demo
-```
-
-See [docs/demo_runbook.md](docs/demo_runbook.md) for the exact list of tables cleared and restored by `reset_demo`.
-
-### 4. Run backend & frontend
-
-```powershell
 # Terminal 1 — Django REST API (http://127.0.0.1:8000)
-Set-Location D:\nirnay\backend
-& D:\nirnay\.venv\Scripts\python.exe manage.py runserver 127.0.0.1:8000
+python backend/manage.py runserver 127.0.0.1:8000
 
 # Terminal 2 — React + Vite UI (http://127.0.0.1:5173, proxies /api -> 8000)
-Set-Location D:\nirnay\frontend
+cd frontend
+npm install
 npm run dev -- --host 127.0.0.1 --port 5173
 ```
+
+#### Windows (PowerShell)
+
+```powershell
+# Python environment (covers backend, matching, sim, and pytest)
+py -3.12 -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r backend\requirements.txt
+
+# Environment file & isolated infrastructure (Postgres 16 on 5434, OSRM on 5000)
+Copy-Item .env.example .env   # then edit POSTGRES_PASSWORD if desired
+docker compose up -d
+
+# Database migrations & seed (seed_demo is idempotent)
+python backend\manage.py migrate
+python backend\manage.py seed_demo
+
+# Optional: reset ONLY NIRNAY demo workflow records and re-seed
+python backend\manage.py reset_demo --confirm-reset-demo
+
+# Terminal 1 — Django REST API (http://127.0.0.1:8000)
+python backend\manage.py runserver 127.0.0.1:8000
+
+# Terminal 2 — React + Vite UI (http://127.0.0.1:5173, proxies /api -> 8000)
+Set-Location frontend
+npm install
+npm run dev -- --host 127.0.0.1 --port 5173
+```
+
+NIRNAY binds PostgreSQL to `127.0.0.1:5434` and OSRM to `127.0.0.1:5000` to avoid conflicts with other local services. See [docs/demo_runbook.md](docs/demo_runbook.md) for the exact list of tables cleared and restored by `reset_demo`.
 
 ---
 
