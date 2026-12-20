@@ -38,18 +38,39 @@ No PostGIS, Celery, Redis, or WebSockets are used.
 
 ## Quick start
 
-Prerequisites: **Python 3.12**, **Node 20+**, **Docker** (with Compose v2) and a local `.env` + `data/osrm/` extract.
+Prerequisites: **Python 3.12**, **Node 20+**, **Docker** (with Compose v2). Build the OSRM dataset once first — see [Build OSRM data](#build-osrm-data).
+
+**macOS / Linux (bash)**
 
 ```bash
 git clone https://github.com/jiyathakur-30/nirnay.git && cd nirnay
+cp .env.example .env
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -r backend/requirements.txt
+bash scripts/build_osrm.sh
 docker compose up -d
 python backend/manage.py migrate
 python backend/manage.py seed_demo
-python backend/manage.py runserver 127.0.0.1:8000   # Terminal 1
-cd frontend && npm run dev -- --host 127.0.0.1 --port 5173   # Terminal 2
+python backend/manage.py runserver 127.0.0.1:8000                # Terminal 1
+cd frontend && npm install && npm run dev -- --host 127.0.0.1 --port 5173   # Terminal 2
 ```
 
-See [Build OSRM data](#build-osrm-data) to generate `data/osrm/`, and [Prerequisites & Local Setup](#prerequisites--local-setup) below for full macOS/Linux and Windows steps.
+**Windows (PowerShell)**
+
+```powershell
+git clone https://github.com/jiyathakur-30/nirnay.git; Set-Location nirnay
+Copy-Item .env.example .env
+py -3.12 -m venv .venv; .venv\Scripts\Activate.ps1
+pip install -r backend\requirements.txt
+.\scripts\build_osrm.ps1
+docker compose up -d
+python backend\manage.py migrate
+python backend\manage.py seed_demo
+python backend\manage.py runserver 127.0.0.1:8000                # Terminal 1
+Set-Location frontend; npm install; npm run dev -- --host 127.0.0.1 --port 5173   # Terminal 2
+```
+
+See [Build OSRM data](#build-osrm-data) and [Prerequisites & Local Setup](#prerequisites--local-setup) below for environment variables and reset commands.
 
 ---
 
