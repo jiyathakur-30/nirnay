@@ -1,5 +1,7 @@
 # NIRNAY — Golden-Hour Ambulance Routing & Hospital Pre-Alert (Mumbai MVP)
 
+Demo video: <PLACEHOLDER_LINK>  |  Screenshots: docs/screenshots/
+
 > *“Nearest nahi, ready hospital.”*
 
 NIRNAY is a dispatcher-centred ambulance destination decision-support hackathon prototype for Mumbai (**12 manually verified hospitals**). It separates static clinical capabilities from dynamic operational readiness, uses a self-hosted OSRM road graph for static ETA estimates, keeps Plan A/B selection explainable and human-controlled, and preserves an application-level append-only audit trail.
