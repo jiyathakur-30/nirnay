@@ -34,6 +34,22 @@ No PostGIS, Celery, Redis, or WebSockets are used.
 
 ---
 
+## Quick start
+
+Prerequisites: **Python 3.12**, **Node 20+**, **Docker** (with Compose v2) and a local `.env` + `data/osrm/` extract.
+
+```bash
+docker compose up -d
+python backend/manage.py migrate
+python backend/manage.py seed_demo
+python backend/manage.py runserver 127.0.0.1:8000   # Terminal 1
+cd frontend && npm run dev -- --host 127.0.0.1 --port 5173   # Terminal 2
+```
+
+See [Prerequisites & Local Setup](#prerequisites--local-setup) below for full macOS/Linux and Windows steps.
+
+---
+
 ## Prerequisites & Local Setup
 
 - **Python 3.12** with virtual environment at `D:\nirnay\.venv`
