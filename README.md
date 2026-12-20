@@ -200,11 +200,13 @@ Head-to-head vs **B3**: `12` wins, `23` ties, **`5` losses** (`S14 +8.00 m`, `S2
 
 ## Test Summary (Latest Verified Run)
 
-- `pytest matching/tests sim/tests -v` → **`32 passed`** (`0.90 s`)
+- `pytest matching/tests sim/tests -v` → **`32 passed`** (`1.14 s`)
 - `manage.py check` & `manage.py makemigrations --check --dry-run` → **`0 issues / No changes detected`**
-- `manage.py test dispatch -v 2` → **`27 tests passed`** (`25` Phases 2–8 + `2` Phase 9 `reset_demo` tests)
-- `frontend`: `npm run build` → **succeeded** (`5.47 s`)
-- End-to-end live verification (`DEMO1` & `DEMO2`, real Postgres + real OSRM) → **both runs passed identically** (`Plan A H01`, `Plan B H02`, excluded `H03`/`H05`, `H04` stale kept eligible, `VERIFY_GREEN_CAPACITY` flag, `NO_REPLY` timeout isolation, `Unknown` vitals, `503` OSRM outage error)
+- `manage.py test dispatch -v 2` → **`27 tests passed`** (`128.46 s`; `25` Phases 2–8 + `2` Phase 9 `reset_demo` tests)
+- `frontend`: `npm run build` → **succeeded** (`3.10 s`)
+- `python -m sim.evaluate` (`seed = 20261220`) → **byte-for-byte identical** to [sim/results/evaluation_report.md](sim/results/evaluation_report.md)
+- Local `.env` login check (`DJANGO_DEBUG=true`) → **`15/15` demo accounts logged in**; `DJANGO_DEBUG` defaults to `False` when unset
+- End-to-end live verification (`DEMO1` & `DEMO2`, real Postgres + real OSRM, prior run) → **both runs passed identically** (`Plan A H01`, `Plan B H02`, excluded `H03`/`H05`, `H04` stale kept eligible, `VERIFY_GREEN_CAPACITY` flag, `NO_REPLY` timeout isolation, `Unknown` vitals, `503` OSRM outage error)
 
 See [docs/spec_acceptance_checklist.md](docs/spec_acceptance_checklist.md) for the complete Spec §19 matrix.
 
