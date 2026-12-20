@@ -13,8 +13,11 @@ from dispatch.models import (
     EmergencyCase,
     FallbackProposal,
     Hospital,
+    HospitalReliabilityOutcome,
     PreAlert,
     RankingSnapshot,
+    ReadinessFeedbackFlag,
+    ReadinessReport,
 )
 
 FORBIDDEN_PII_FIELDS = {"patient_name", "name", "phone", "aadhaar", "dob", "date_of_birth"}
@@ -435,4 +438,69 @@ class CrewEventSerializer(serializers.ModelSerializer):
             "change_summary",
             "simulated",
             "created_at",
+        ]
+
+
+class ReadinessReportSerializer(serializers.ModelSerializer):
+    hospital_code = serializers.CharField(source="hospital.code", read_only=True)
+
+    class Meta:
+        model = ReadinessReport
+        fields = [
+            "id",
+            "hospital_code",
+            "icu_status",
+            "specialist_status",
+            "resource_statuses",
+            "reported_at",
+            "updated_by",
+            "simulated",
+            "created_at",
+        ]
+
+
+class ReadinessUpdateInputSerializer(serializers.Serializer):
+    icu_status = serializers.CharField(max_length=16)
+    specialist_status = serializers.CharField(max_length=16)
+    resource_statuses = serializers.DictField(required=False, default=dict)
+    hospital_code = serializers.CharField(max_length=16, required=False, allow_blank=True, default="")
+
+
+class HospitalReliabilityOutcomeSerializer(serializers.ModelSerializer):
+    hospital_code = serializers.CharField(source="hospital.code", read_only=True)
+    case_id = serializers.CharField(source="case.case_id", read_only=True, default=None)
+
+    class Meta:
+        model = HospitalReliabilityOutcome
+        fields = [
+            "id",
+            "hospital_code",
+            "case_id",
+            "pre_alert_id",
+            "outcome_type",
+            "handover_confirmed",
+            "note",
+            "recorded_at",
+            "simulated",
+        ]
+
+
+class ReadinessFeedbackFlagSerializer(serializers.ModelSerializer):
+    hospital_code = serializers.CharField(source="hospital.code", read_only=True)
+    hospital_short_name = serializers.CharField(source="hospital.short_name", read_only=True)
+    case_id = serializers.CharField(source="case.case_id", read_only=True, default=None)
+
+    class Meta:
+        model = ReadinessFeedbackFlag
+        fields = [
+            "id",
+            "hospital_code",
+            "hospital_short_name",
+            "case_id",
+            "flag_type",
+            "status",
+            "reason",
+            "evidence",
+            "created_at",
+            "resolved_at",
         ]

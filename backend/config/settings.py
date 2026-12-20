@@ -118,6 +118,11 @@ HOSPITALS_DATA_PATH = Path(
     os.getenv("HOSPITALS_DATA_PATH", str(REPO_ROOT / "data" / "hospitals.json"))
 )
 
+# Configurable Phase 8 feedback & advisory soft-hold assumptions (SIMULATED, not clinical rules).
+CAPACITY_FLAG_THRESHOLD = int(os.getenv("CAPACITY_FLAG_THRESHOLD", "2"))
+CAPACITY_FLAG_WINDOW_MINUTES = int(os.getenv("CAPACITY_FLAG_WINDOW_MINUTES", "30"))
+SOFT_HOLD_ADVISORY_THRESHOLD = int(os.getenv("SOFT_HOLD_ADVISORY_THRESHOLD", "1"))
+
 
 # Password validation
 # https://docs.djangoproject.com/en/5.2/ref/settings/#auth-password-validators

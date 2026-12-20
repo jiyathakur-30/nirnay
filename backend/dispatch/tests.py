@@ -24,8 +24,10 @@ from dispatch.models import (
     FallbackProposal,
     Hospital,
     HospitalCapability,
+    HospitalReliabilityOutcome,
     PreAlert,
     RankingSnapshot,
+    ReadinessFeedbackFlag,
     ReadinessReport,
 )
 from dispatch.osrm import OSRMClient, OSRMRoute, OSRMUnavailableError
@@ -983,3 +985,258 @@ class Phase6HeavyBleedingAndMovementTests(TestCase):
                 case__case_id="CASE-P6-MOVE", event_type="AMBULANCE_SIMULATED_PROGRESS"
             ).exists()
         )
+
+
+class Phase8ReadinessRealismTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        with patch.dict("os.environ", {"DEMO_USER_PASSWORD": "test-only-demo-password"}):
+            call_command("seed_demo", stdout=io.StringIO())
+        user_model = get_user_model()
+        cls.dispatcher = user_model.objects.get(username="dispatcher")
+        cls.h01_user = user_model.objects.get(username="hospital_H01")
+        cls.h02_user = user_model.objects.get(username="hospital_H02")
+        cls.disp_token = Token.objects.get(user=cls.dispatcher).key
+        cls.h01_token = Token.objects.get(user=cls.h01_user).key
+        cls.h02_token = Token.objects.get(user=cls.h02_user).key
+
+    def _client(self, token: str | None = None) -> APIClient:
+        c = APIClient()
+        if token:
+            c.credentials(HTTP_AUTHORIZATION=f"Token {token}")
+        return c
+
+    def _create_rank_confirm(self, case_id: str):
+        disp = self._client(self.disp_token)
+        disp.post(
+            "/api/cases/",
+            {
+                "case_id": case_id,
+                "pickup_lat": 19.0176,
+                "pickup_lon": 72.8428,
+                "condition": "trauma",
+                "age_band": "18-39",
+                "severity": "high",
+                "ambulance_call_sign": "AMB-01",
+            },
+            format="json",
+        )
+        with patch(
+            "dispatch.osrm.OSRMClient.fetch_routes_for_hospitals",
+            side_effect=lambda origin_lat, origin_lon, hospitals: _fake_routes_for_hospitals(
+                origin_lat, origin_lon, hospitals
+            ),
+        ):
+            r_rank = disp.post(f"/api/cases/{case_id}/rank/", {}, format="json")
+        pa = disp.post(f"/api/cases/{case_id}/confirm-plan-a/", {}, format="json").data
+        return disp, r_rank.data, pa
+
+    def test_hospital_readiness_self_update_scoping_history_and_freshness(self):
+        h01 = self._client(self.h01_token)
+        disp = self._client(self.disp_token)
+
+        # Make H09 stale/UNVERIFIED check? Better: age H01's seeded report to >180 min first
+        ReadinessReport.objects.filter(hospital__code="H01").update(
+            reported_at=timezone.now() - timedelta(minutes=240)
+        )
+        before_ov = disp.get("/api/dispatch/readiness-overview/").data
+        h01_before = next(r for r in before_ov["hospitals"] if r["hospital_code"] == "H01")
+        self.assertEqual(h01_before["freshness_state"], "UNVERIFIED")
+        before_count = ReadinessReport.objects.filter(hospital__code="H01").count()
+
+        # Cross-hospital update rejected (403); dispatcher rejected (403)
+        self.assertEqual(
+            h01.post(
+                "/api/hospital/readiness/",
+                {"hospital_code": "H02", "icu_status": "Amber", "specialist_status": "Available"},
+                format="json",
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            disp.post(
+                "/api/hospital/readiness/",
+                {"icu_status": "Amber", "specialist_status": "Available"},
+                format="json",
+            ).status_code,
+            403,
+        )
+
+        # Own-hospital update appends report, records actor/timestamp, preserves previous report, refreshes LIVE
+        upd = h01.post(
+            "/api/hospital/readiness/",
+            {"icu_status": "Amber", "specialist_status": "Available"},
+            format="json",
+        )
+        self.assertEqual(upd.status_code, 201)
+        self.assertEqual(upd.data["updated_by"], "hospital_H01")
+        self.assertTrue(upd.data["simulated"])
+        self.assertEqual(
+            ReadinessReport.objects.filter(hospital__code="H01").count(),
+            before_count + 1,
+        )
+
+        after_ov = disp.get("/api/dispatch/readiness-overview/").data
+        h01_after = next(r for r in after_ov["hospitals"] if r["hospital_code"] == "H01")
+        self.assertEqual(h01_after["freshness_state"], "LIVE")
+        self.assertEqual(h01_after["latest_readiness"]["icu_status"], "Amber")
+        self.assertTrue(
+            AuditEvent.objects.filter(event_type="READINESS_REPORT_UPDATED", object_id="H01").exists()
+        )
+
+    def test_reliability_prior_updates_from_accept_and_excludes_no_reply_and_capability(self):
+        h01_obj = Hospital.objects.get(code="H01")
+        start_s, start_t = h01_obj.prior_successes, h01_obj.prior_trials
+
+        # 1. Accepted pre-alert increments both successes and trials
+        disp, _, pa1 = self._create_rank_confirm("CASE-P8-ACC")
+        h01 = self._client(self.h01_token)
+        h01.post(f"/api/pre-alerts/{pa1['id']}/respond/", {"action": "ACCEPT"}, format="json")
+        h01_obj.refresh_from_db()
+        self.assertEqual((h01_obj.prior_successes, h01_obj.prior_trials), (start_s + 1, start_t + 1))
+
+        # 2. No Reply timeout must NOT change prior counts
+        _, _, pa2 = self._create_rank_confirm("CASE-P8-NR")
+        expire_overdue_pre_alerts(now=timezone.now() + timedelta(seconds=61))
+        h01_obj.refresh_from_db()
+        self.assertEqual((h01_obj.prior_successes, h01_obj.prior_trials), (start_s + 1, start_t + 1))
+
+        # 3. Capability decline must NOT alter capacity prior counts, MUST create profile review flag
+        _, _, pa3 = self._create_rank_confirm("CASE-P8-CAPAB")
+        h01.post(
+            f"/api/pre-alerts/{pa3['id']}/respond/",
+            {"action": "DECLINE", "reason": "CAPABILITY", "note": "CT offline"},
+            format="json",
+        )
+        h01_obj.refresh_from_db()
+        self.assertEqual((h01_obj.prior_successes, h01_obj.prior_trials), (start_s + 1, start_t + 1))
+        cap_flag = ReadinessFeedbackFlag.objects.filter(
+            hospital=h01_obj, flag_type=ReadinessFeedbackFlag.FlagType.REVIEW_CAPABILITY_PROFILE
+        ).first()
+        self.assertIsNotNone(cap_flag)
+        self.assertFalse(cap_flag.evidence["counted_as_capacity_failure"])
+
+        # Reliability endpoint scoped to own hospital (H02 denied 403)
+        self.assertEqual(self._client(self.h02_token).get("/api/hospitals/H01/reliability/").status_code, 403)
+        rel = h01.get("/api/hospitals/H01/reliability/")
+        self.assertEqual(rel.status_code, 200)
+        self.assertEqual(len(rel.data["outcomes"]), 1)
+
+    def test_repeated_capacity_declines_against_green_trigger_verification_flag(self):
+        h01 = self._client(self.h01_token)
+        # Ensure latest readiness is Green
+        h01.post(
+            "/api/hospital/readiness/",
+            {"icu_status": "Green", "specialist_status": "Available"},
+            format="json",
+        )
+        h01_obj = Hospital.objects.get(code="H01")
+        start_s, start_t = h01_obj.prior_successes, h01_obj.prior_trials
+
+        # Decline #1 -> updates prior (trial +1, success +0), below threshold=2 (no flag yet)
+        disp, _, pa1 = self._create_rank_confirm("CASE-P8-CD1")
+        h01.post(f"/api/pre-alerts/{pa1['id']}/respond/", {"action": "DECLINE", "reason": "CAPACITY"}, format="json")
+        self.assertFalse(
+            ReadinessFeedbackFlag.objects.filter(
+                hospital=h01_obj, flag_type=ReadinessFeedbackFlag.FlagType.VERIFY_GREEN_CAPACITY
+            ).exists()
+        )
+
+        # Decline #2 within 30 min -> triggers VERIFY_GREEN_CAPACITY WITHOUT silently changing readiness
+        _, _, pa2 = self._create_rank_confirm("CASE-P8-CD2")
+        h01.post(f"/api/pre-alerts/{pa2['id']}/respond/", {"action": "DECLINE", "reason": "CAPACITY"}, format="json")
+        h01_obj.refresh_from_db()
+        self.assertEqual((h01_obj.prior_successes, h01_obj.prior_trials), (start_s, start_t + 2))
+        self.assertEqual(
+            ReadinessReport.objects.filter(hospital=h01_obj).order_by("-reported_at", "-id").first().icu_status,
+            "Green",
+        )
+        flag = ReadinessFeedbackFlag.objects.get(
+            hospital=h01_obj, flag_type=ReadinessFeedbackFlag.FlagType.VERIFY_GREEN_CAPACITY
+        )
+        self.assertEqual(flag.status, ReadinessFeedbackFlag.Status.OPEN)
+        self.assertFalse(flag.evidence["readiness_auto_modified"])
+
+        # Dispatcher can resolve flag cleanly
+        res = disp.post(f"/api/feedback-flags/{flag.pk}/resolve/", {"status": "RESOLVED"}, format="json")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data["status"], "RESOLVED")
+
+    def test_two_case_advisory_soft_hold_never_downgrades_own_case(self):
+        # Case A sends pre-alert to H01
+        disp, rank_a, _ = self._create_rank_confirm("CASE-P8-CONC-A")
+        self.assertEqual(rank_a["plan_a"]["hospital_code"], "H01")
+
+        # Case A viewing overview MUST exclude itself -> NO soft-hold advisory on H01 for Case A!
+        ov_a = disp.get("/api/dispatch/readiness-overview/?exclude_case_id=CASE-P8-CONC-A").data
+        h01_for_a = next(r for r in ov_a["hospitals"] if r["hospital_code"] == "H01")
+        self.assertIsNone(h01_for_a["advisory_soft_hold"])
+
+        # Concurrent Case B MUST see advisory soft-hold on H01 (1 concurrent case), without changing eligibility!
+        ov_b = disp.get("/api/dispatch/readiness-overview/?exclude_case_id=CASE-P8-CONC-B").data
+        h01_for_b = next(r for r in ov_b["hospitals"] if r["hospital_code"] == "H01")
+        self.assertIsNotNone(h01_for_b["advisory_soft_hold"])
+        self.assertEqual(h01_for_b["advisory_soft_hold"]["concurrent_active_cases"], 1)
+        self.assertTrue(h01_for_b["advisory_soft_hold"]["advisory"])
+        self.assertFalse(h01_for_b["advisory_soft_hold"]["blocks_capacity"])
+        self.assertFalse(h01_for_b["advisory_soft_hold"]["changes_eligibility"])
+
+        # Case B ranking still treats H01 as eligible (soft-hold never alters suitability/scoring!)
+        disp.post(
+            "/api/cases/",
+            {
+                "case_id": "CASE-P8-CONC-B",
+                "pickup_lat": 19.0176,
+                "pickup_lon": 72.8428,
+                "condition": "trauma",
+                "age_band": "40-59",
+                "severity": "high",
+            },
+            format="json",
+        )
+        with patch(
+            "dispatch.osrm.OSRMClient.fetch_routes_for_hospitals",
+            side_effect=lambda origin_lat, origin_lon, hospitals: _fake_routes_for_hospitals(
+                origin_lat, origin_lon, hospitals
+            ),
+        ):
+            rank_b = disp.post("/api/cases/CASE-P8-CONC-B/rank/", {}, format="json").data
+        self.assertEqual(rank_b["plan_a"]["hospital_code"], "H01")
+
+    def test_amber_decline_followed_by_green_update_does_not_retroactively_trigger_flag(self):
+        h01 = self._client(self.h01_token)
+        h01_obj = Hospital.objects.get(code="H01")
+
+        # 1. Report Amber -> capacity decline #1 (must NOT count against Green)
+        h01.post(
+            "/api/hospital/readiness/",
+            {"icu_status": "Amber", "specialist_status": "Available"},
+            format="json",
+        )
+        # Ensure H01 stays Plan A in _create_rank_confirm (use higher prior briefly? No, check actual Plan A!)
+        # Actually use explicit confirm_plan_a after ranking where H01 is Plan A with lowest ETA (8.0 vs 9.2+)
+        _, rank1, pa1 = self._create_rank_confirm("CASE-P8-RETRO-1")
+        self.assertEqual(rank1["plan_a"]["hospital_code"], "H01")
+        h01.post(f"/api/pre-alerts/{pa1['id']}/respond/", {"action": "DECLINE", "reason": "CAPACITY"}, format="json")
+
+        # 2. Update readiness to Green -> capacity decline #2 (only 1 decline against Green so far -> NO flag)
+        h01.post(
+            "/api/hospital/readiness/",
+            {"icu_status": "Green", "specialist_status": "Available"},
+            format="json",
+        )
+        _, _, pa2 = self._create_rank_confirm("CASE-P8-RETRO-2")
+        h01.post(f"/api/pre-alerts/{pa2['id']}/respond/", {"action": "DECLINE", "reason": "CAPACITY"}, format="json")
+        self.assertFalse(
+            ReadinessFeedbackFlag.objects.filter(
+                hospital=h01_obj, flag_type=ReadinessFeedbackFlag.FlagType.VERIFY_GREEN_CAPACITY
+            ).exists()
+        )
+
+        # 3. Second capacity decline while Green -> NOW triggers VERIFY_GREEN_CAPACITY (count=2)
+        _, _, pa3 = self._create_rank_confirm("CASE-P8-RETRO-3")
+        h01.post(f"/api/pre-alerts/{pa3['id']}/respond/", {"action": "DECLINE", "reason": "CAPACITY"}, format="json")
+        flag = ReadinessFeedbackFlag.objects.get(
+            hospital=h01_obj, flag_type=ReadinessFeedbackFlag.FlagType.VERIFY_GREEN_CAPACITY
+        )
+        self.assertEqual(flag.evidence["recent_capacity_declines"], 2)

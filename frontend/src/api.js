@@ -255,3 +255,28 @@ export function advanceCaseAmbulance(caseId, stepFraction = 0.25, onUnauthorized
     onUnauthorized,
   });
 }
+
+export function fetchHospitalReadiness(onUnauthorized) {
+  return request("/hospital/readiness/", { onUnauthorized });
+}
+
+export function submitHospitalReadiness(payload, onUnauthorized) {
+  return request("/hospital/readiness/", {
+    method: "POST",
+    body: payload,
+    onUnauthorized,
+  });
+}
+
+export function fetchReadinessOverview(excludeCaseId = "", onUnauthorized) {
+  const qs = excludeCaseId ? `?exclude_case_id=${encodeURIComponent(excludeCaseId)}` : "";
+  return request(`/dispatch/readiness-overview/${qs}`, { onUnauthorized });
+}
+
+export function resolveFeedbackFlag(flagId, status = "RESOLVED", onUnauthorized) {
+  return request(`/feedback-flags/${encodeURIComponent(flagId)}/resolve/`, {
+    method: "POST",
+    body: { status },
+    onUnauthorized,
+  });
+}

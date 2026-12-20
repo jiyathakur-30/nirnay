@@ -23,8 +23,10 @@ from dispatch.models import (
     EmergencyCase,
     FallbackProposal,
     Hospital,
+    HospitalReliabilityOutcome,
     PreAlert,
     RankingSnapshot,
+    ReadinessFeedbackFlag,
     ReadinessReport,
     UserProfile,
 )
@@ -37,6 +39,7 @@ from matching import (
     ReadinessReport as MatchingReadinessReport,
     ResourceStatus,
     RouteEstimate,
+    compute_p_prior,
     config_from_dict,
     rank_hospitals,
 )
@@ -797,6 +800,9 @@ def respond_to_pre_alert(
                 "ambulance_held": False,
             },
         )
+
+    # Record simulated reliability outcome & feedback flags (NEVER on NO_REPLY timeout).
+    _record_feedback_and_outcome_for_response(alert, actor=actor, now=eval_time)
 
     # After recording a decline, prepare a dispatcher-reviewable Plan B proposal
     # without contacting Plan B, changing destination, or holding the ambulance.
@@ -1831,3 +1837,383 @@ def advance_ambulance_route(
             },
         )
     return amb
+
+
+# ---- Phase 8: Hospital Readiness Self-Update, Reliability Prior, Feedback Flags & Soft-Hold ----
+
+
+def submit_hospital_readiness_report(
+    actor,
+    *,
+    icu_status: str,
+    specialist_status: str,
+    resource_statuses: Mapping | None = None,
+    target_hospital_code: str | None = None,
+    now: datetime | None = None,
+) -> ReadinessReport:
+    """Append a new simulated readiness report for the authenticated hospital user's own hospital.
+
+    Previous reports are always preserved for audit/history. Rejects cross-hospital updates.
+    """
+    try:
+        profile = actor.profile
+    except UserProfile.DoesNotExist:
+        profile = None
+
+    if profile is None or profile.role != UserProfile.Role.HOSPITAL or profile.hospital_id is None:
+        raise PreAlertWorkflowError("FORBIDDEN", "Only assigned hospital users may update readiness.", 403)
+
+    if target_hospital_code and target_hospital_code.strip() != profile.hospital.code:
+        raise PreAlertWorkflowError(
+            "WRONG_HOSPITAL",
+            "Hospital users can only update readiness for their own hospital.",
+            403,
+        )
+
+    valid_icu = {c.value for c in ReadinessReport.IcuStatus}
+    valid_res = {c.value for c in ReadinessReport.ResourceStatus}
+    if icu_status not in valid_icu:
+        raise PreAlertWorkflowError(
+            "INVALID_ICU_STATUS",
+            f"ICU status must be one of {sorted(valid_icu)}.",
+            400,
+        )
+    if specialist_status not in valid_res:
+        raise PreAlertWorkflowError(
+            "INVALID_SPECIALIST_STATUS",
+            f"Specialist status must be one of {sorted(valid_res)}.",
+            400,
+        )
+
+    clean_resources: dict[str, str] = {}
+    for k, v in (resource_statuses or {}).items():
+        sv = str(v)
+        if sv not in valid_res:
+            raise PreAlertWorkflowError(
+                "INVALID_RESOURCE_STATUS",
+                f"Status for '{k}' must be one of {sorted(valid_res)}.",
+                400,
+            )
+        clean_resources[str(k)] = sv
+
+    eval_time = now if now is not None else timezone.now()
+    with transaction.atomic():
+        report = ReadinessReport.objects.create(
+            hospital=profile.hospital,
+            icu_status=icu_status,
+            specialist_status=specialist_status,
+            resource_statuses=clean_resources,
+            reported_at=eval_time,
+            updated_by=actor.username,
+            simulated=True,
+        )
+        AuditEvent.objects.create(
+            event_type="READINESS_REPORT_UPDATED",
+            actor=actor,
+            actor_label=actor.username,
+            case=None,
+            object_type="Hospital",
+            object_id=profile.hospital.code,
+            timestamp=eval_time,
+            payload={
+                "report_id": report.pk,
+                "icu_status": icu_status,
+                "specialist_status": specialist_status,
+                "resource_statuses": clean_resources,
+                "reported_at": eval_time.isoformat(),
+                "updated_by": actor.username,
+                "simulated": True,
+            },
+        )
+    return report
+
+
+def record_reliability_outcome(
+    hospital: Hospital,
+    *,
+    outcome_type: str,
+    case: EmergencyCase | None = None,
+    pre_alert: PreAlert | None = None,
+    handover_confirmed: bool = True,
+    reported_icu_at_response: str = "",
+    actor=None,
+    note: str = "",
+    now: datetime | None = None,
+) -> HospitalReliabilityOutcome:
+    """Record a simulated acceptance/capacity outcome and update Laplace prior counts.
+
+    NO_REPLY and CAPABILITY_DECLINED are strictly excluded from capacity prior updates.
+    """
+    norm_type = (outcome_type or "").strip().upper()
+    if norm_type not in {
+        HospitalReliabilityOutcome.OutcomeType.ACCEPTED,
+        HospitalReliabilityOutcome.OutcomeType.CAPACITY_DECLINED,
+    }:
+        raise PreAlertWorkflowError(
+            "INVALID_OUTCOME_TYPE",
+            "Only ACCEPTED or CAPACITY_DECLINED outcomes update capacity reliability priors.",
+            400,
+        )
+
+    eval_time = now if now is not None else timezone.now()
+    cfg_obj = get_active_config_version()
+    matching_cfg = config_from_dict(cfg_obj.payload)
+
+    with transaction.atomic():
+        locked_hosp = Hospital.objects.select_for_update().get(pk=hospital.pk)
+        old_s = locked_hosp.prior_successes
+        old_t = locked_hosp.prior_trials
+        old_p, _, _ = compute_p_prior(
+            AcceptancePrior(successes=old_s, trials=old_t, simulated=True),
+            matching_cfg.acceptance,
+        )
+
+        outcome = HospitalReliabilityOutcome.objects.create(
+            hospital=locked_hosp,
+            case=case,
+            pre_alert=pre_alert,
+            outcome_type=norm_type,
+            handover_confirmed=bool(handover_confirmed) if norm_type == "ACCEPTED" else False,
+            reported_icu_at_response=reported_icu_at_response,
+            note=(note or "").strip()[:240],
+            recorded_by=actor if getattr(actor, "is_authenticated", False) else None,
+            recorded_at=eval_time,
+            simulated=True,
+        )
+
+        new_t = old_t + 1
+        new_s = old_s + (1 if (norm_type == "ACCEPTED" and handover_confirmed) else 0)
+        locked_hosp.prior_successes = new_s
+        locked_hosp.prior_trials = new_t
+        locked_hosp.prior_simulated = True
+        locked_hosp.save(update_fields=["prior_successes", "prior_trials", "prior_simulated"])
+
+        new_p, _, _ = compute_p_prior(
+            AcceptancePrior(successes=new_s, trials=new_t, simulated=True),
+            matching_cfg.acceptance,
+        )
+
+        AuditEvent.objects.create(
+            event_type="RELIABILITY_PRIOR_UPDATED",
+            actor=actor if getattr(actor, "is_authenticated", False) else None,
+            actor_label=getattr(actor, "username", "system"),
+            case=case,
+            object_type="Hospital",
+            object_id=locked_hosp.code,
+            timestamp=eval_time,
+            payload={
+                "outcome_id": outcome.pk,
+                "outcome_type": norm_type,
+                "handover_confirmed": outcome.handover_confirmed,
+                "old_successes": old_s,
+                "old_trials": old_t,
+                "old_p_prior": round(old_p, 4),
+                "new_successes": new_s,
+                "new_trials": new_t,
+                "new_p_prior": round(new_p, 4),
+                "config_version": cfg_obj.version,
+                "simulated": True,
+            },
+        )
+    return outcome
+
+
+def _record_feedback_and_outcome_for_response(
+    alert: PreAlert,
+    *,
+    actor,
+    now: datetime,
+) -> None:
+    """Update simulated priors & evaluate advisory feedback flags after hospital response.
+
+    Never invoked on NO_REPLY timeouts. Never silently alters reported readiness.
+    """
+    if alert.response_state == PreAlert.ResponseState.ACCEPTED:
+        record_reliability_outcome(
+            alert.hospital,
+            outcome_type=HospitalReliabilityOutcome.OutcomeType.ACCEPTED,
+            case=alert.case,
+            pre_alert=alert,
+            handover_confirmed=True,
+            actor=actor,
+            note="Simulated acceptance from hospital pre-alert response",
+            now=now,
+        )
+        return
+
+    if alert.response_state == PreAlert.ResponseState.DECLINED_CAPACITY:
+        latest_readiness = _latest_readiness(alert.hospital)
+        current_icu = latest_readiness.icu_status if latest_readiness is not None else "Unknown"
+        record_reliability_outcome(
+            alert.hospital,
+            outcome_type=HospitalReliabilityOutcome.OutcomeType.CAPACITY_DECLINED,
+            case=alert.case,
+            pre_alert=alert,
+            handover_confirmed=False,
+            reported_icu_at_response=current_icu,
+            actor=actor,
+            note="Simulated capacity decline from hospital pre-alert response",
+            now=now,
+        )
+        if latest_readiness is not None and current_icu == "Green":
+            window_min = int(getattr(settings, "CAPACITY_FLAG_WINDOW_MINUTES", 30))
+            threshold = int(getattr(settings, "CAPACITY_FLAG_THRESHOLD", 2))
+            window_start = now - timedelta(minutes=window_min)
+            # Count ONLY capacity declines that occurred while readiness was actually Green.
+            recent_green_declines = HospitalReliabilityOutcome.objects.filter(
+                hospital=alert.hospital,
+                outcome_type=HospitalReliabilityOutcome.OutcomeType.CAPACITY_DECLINED,
+                reported_icu_at_response="Green",
+                recorded_at__gte=window_start,
+                recorded_at__lte=now,
+            ).count()
+            if recent_green_declines >= threshold:
+                existing_open = ReadinessFeedbackFlag.objects.filter(
+                    hospital=alert.hospital,
+                    flag_type=ReadinessFeedbackFlag.FlagType.VERIFY_GREEN_CAPACITY,
+                    status=ReadinessFeedbackFlag.Status.OPEN,
+                ).exists()
+                if not existing_open:
+                    flag = ReadinessFeedbackFlag.objects.create(
+                        hospital=alert.hospital,
+                        case=alert.case,
+                        flag_type=ReadinessFeedbackFlag.FlagType.VERIFY_GREEN_CAPACITY,
+                        reason=(
+                            f"{recent_green_declines} capacity declines recorded against Green readiness "
+                            f"within {window_min} min. Verify readiness with hospital."
+                        ),
+                        evidence={
+                            "recent_capacity_declines": recent_green_declines,
+                            "window_minutes": window_min,
+                            "threshold": threshold,
+                            "reported_icu_status": current_icu,
+                            "readiness_report_id": latest_readiness.pk,
+                            "readiness_auto_modified": False,
+                        },
+                    )
+                    AuditEvent.objects.create(
+                        event_type="READINESS_FEEDBACK_FLAG_CREATED",
+                        actor=actor,
+                        actor_label=actor.username,
+                        case=alert.case,
+                        object_type="ReadinessFeedbackFlag",
+                        object_id=str(flag.pk),
+                        timestamp=now,
+                        payload={
+                            "hospital_code": alert.hospital.code,
+                            "flag_type": flag.flag_type,
+                            "recent_capacity_declines": recent_green_declines,
+                            "readiness_auto_modified": False,
+                        },
+                    )
+        return
+
+    if alert.response_state == PreAlert.ResponseState.DECLINED_CAPABILITY:
+        # Never count capability decline as a capacity failure in reliability prior!
+        flag = ReadinessFeedbackFlag.objects.create(
+            hospital=alert.hospital,
+            case=alert.case,
+            flag_type=ReadinessFeedbackFlag.FlagType.REVIEW_CAPABILITY_PROFILE,
+            reason=(
+                f"{alert.hospital.short_name} declined for capability. "
+                "Flagged static capability profile for admin review."
+            ),
+            evidence={
+                "pre_alert_id": alert.pk,
+                "case_id": alert.case.case_id,
+                "note": alert.response_note or None,
+                "counted_as_capacity_failure": False,
+                "profile_auto_modified": False,
+            },
+        )
+        AuditEvent.objects.create(
+            event_type="CAPABILITY_PROFILE_FLAG_CREATED",
+            actor=actor,
+            actor_label=actor.username,
+            case=alert.case,
+            object_type="ReadinessFeedbackFlag",
+            object_id=str(flag.pk),
+            timestamp=now,
+            payload={
+                "hospital_code": alert.hospital.code,
+                "flag_type": flag.flag_type,
+                "counted_as_capacity_failure": False,
+                "profile_auto_modified": False,
+            },
+        )
+
+
+def get_advisory_soft_holds(*, exclude_case: EmergencyCase | None = None) -> dict[str, dict]:
+    """Compute advisory concurrent-case soft-holds without blocking or altering suitability.
+
+    Always excludes `exclude_case` so a case can NEVER downgrade its own suitability.
+    """
+    threshold = int(getattr(settings, "SOFT_HOLD_ADVISORY_THRESHOLD", 1))
+    qs = PreAlert.objects.select_related("hospital", "case").filter(
+        response_state__in=[PreAlert.ResponseState.PENDING, PreAlert.ResponseState.ACCEPTED],
+        is_superseded=False,
+        is_material_update=False,
+    )
+    if exclude_case is not None:
+        qs = qs.exclude(case=exclude_case)
+
+    grouped: dict[str, list[str]] = {}
+    for alert in qs:
+        code = alert.hospital.code
+        cid = alert.case.case_id
+        lst = grouped.setdefault(code, [])
+        if cid not in lst:
+            lst.append(cid)
+
+    out: dict[str, dict] = {}
+    for code, cids in grouped.items():
+        if len(cids) >= threshold:
+            out[code] = {
+                "concurrent_active_cases": len(cids),
+                "case_ids": sorted(cids),
+                "advisory": True,
+                "simulated": True,
+                "blocks_capacity": False,
+                "changes_eligibility": False,
+            }
+    return out
+
+
+def resolve_feedback_flag(
+    flag_id: int,
+    actor,
+    *,
+    new_status: str = "RESOLVED",
+    now: datetime | None = None,
+) -> ReadinessFeedbackFlag:
+    norm = (new_status or "RESOLVED").strip().upper()
+    if norm not in {
+        ReadinessFeedbackFlag.Status.ACKNOWLEDGED,
+        ReadinessFeedbackFlag.Status.RESOLVED,
+    }:
+        raise PreAlertWorkflowError(
+            "INVALID_FLAG_STATUS",
+            "Status must be ACKNOWLEDGED or RESOLVED.",
+            400,
+        )
+    eval_time = now if now is not None else timezone.now()
+    with transaction.atomic():
+        flag = ReadinessFeedbackFlag.objects.select_for_update(of=("self",)).select_related("hospital").filter(pk=flag_id).first()
+        if flag is None:
+            raise PreAlertWorkflowError("NOT_FOUND", "Feedback flag not found.", 404)
+        flag.status = norm
+        if norm == ReadinessFeedbackFlag.Status.RESOLVED:
+            flag.resolved_at = eval_time
+            flag.resolved_by = actor
+        flag.save(update_fields=["status", "resolved_at", "resolved_by"])
+        AuditEvent.objects.create(
+            event_type="READINESS_FEEDBACK_FLAG_UPDATED",
+            actor=actor,
+            actor_label=actor.username,
+            case=flag.case,
+            object_type="ReadinessFeedbackFlag",
+            object_id=str(flag.pk),
+            timestamp=eval_time,
+            payload={"hospital_code": flag.hospital.code, "status": norm},
+        )
+    return flag

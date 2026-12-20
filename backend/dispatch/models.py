@@ -627,6 +627,101 @@ class CrewEvent(models.Model):
         return f"CrewEvent#{self.pk} {self.case.case_id} ({self.event_type})"
 
 
+class HospitalReliabilityOutcome(models.Model):
+    """Historical simulated acceptance/handover outcome used to update reliability priors.
+
+    No Reply / Timeout and Capability Declines are strictly excluded from capacity prior counts.
+    """
+
+    class OutcomeType(models.TextChoices):
+        ACCEPTED = "ACCEPTED", "Accepted / Handover Confirmed"
+        CAPACITY_DECLINED = "CAPACITY_DECLINED", "Declined - Capacity"
+
+    hospital = models.ForeignKey(
+        Hospital,
+        on_delete=models.CASCADE,
+        related_name="reliability_outcomes",
+    )
+    case = models.ForeignKey(
+        EmergencyCase,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="reliability_outcomes",
+    )
+    pre_alert = models.ForeignKey(
+        PreAlert,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="reliability_outcomes",
+    )
+    outcome_type = models.CharField(max_length=32, choices=OutcomeType.choices)
+    handover_confirmed = models.BooleanField(default=True)
+    reported_icu_at_response = models.CharField(max_length=16, blank=True)
+    note = models.CharField(max_length=240, blank=True)
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="recorded_outcomes",
+    )
+    recorded_at = models.DateTimeField(default=timezone.now)
+    simulated = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["-recorded_at", "-id"]
+
+    def __str__(self) -> str:
+        return f"{self.hospital.code} {self.outcome_type} @ {self.recorded_at.isoformat()}"
+
+
+class ReadinessFeedbackFlag(models.Model):
+    """Advisory feedback flags surfaced to dispatchers/admins without silently altering readiness."""
+
+    class FlagType(models.TextChoices):
+        VERIFY_GREEN_CAPACITY = "VERIFY_GREEN_CAPACITY", "Verify Green Capacity Report"
+        REVIEW_CAPABILITY_PROFILE = "REVIEW_CAPABILITY_PROFILE", "Review Static Capability Profile"
+
+    class Status(models.TextChoices):
+        OPEN = "OPEN", "Open"
+        ACKNOWLEDGED = "ACKNOWLEDGED", "Acknowledged"
+        RESOLVED = "RESOLVED", "Resolved"
+
+    hospital = models.ForeignKey(
+        Hospital,
+        on_delete=models.CASCADE,
+        related_name="feedback_flags",
+    )
+    case = models.ForeignKey(
+        EmergencyCase,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="feedback_flags",
+    )
+    flag_type = models.CharField(max_length=40, choices=FlagType.choices)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.OPEN)
+    reason = models.TextField()
+    evidence = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    resolved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="resolved_feedback_flags",
+    )
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self) -> str:
+        return f"{self.hospital.code} {self.flag_type} ({self.status})"
+
+
 class AuditEvent(models.Model):
     """Append-only application-level audit event (not claimed DB-immutable/tamper-evident)."""
 

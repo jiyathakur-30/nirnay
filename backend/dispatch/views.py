@@ -10,6 +10,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from django.utils import timezone
 from dispatch.models import (
     Ambulance,
     AuditEvent,
@@ -17,8 +18,11 @@ from dispatch.models import (
     EmergencyCase,
     FallbackProposal,
     Hospital,
+    HospitalReliabilityOutcome,
     PreAlert,
     RankingSnapshot,
+    ReadinessFeedbackFlag,
+    ReadinessReport,
 )
 from dispatch.osrm import OSRMUnavailableError
 from dispatch.permissions import (
@@ -42,9 +46,13 @@ from dispatch.serializers import (
     FallbackDecisionSerializer,
     FallbackProposalSerializer,
     HospitalDetailSerializer,
+    HospitalReliabilityOutcomeSerializer,
     PreAlertRespondSerializer,
     PreAlertSerializer,
     RankingSnapshotSerializer,
+    ReadinessFeedbackFlagSerializer,
+    ReadinessReportSerializer,
+    ReadinessUpdateInputSerializer,
 )
 from dispatch.services import (
     ActiveConfigMissingError,
@@ -54,12 +62,16 @@ from dispatch.services import (
     decide_fallback_proposal,
     expire_overdue_pre_alerts,
     get_active_config_version,
+    get_advisory_soft_holds,
     prepare_fallback_for_case,
+    resolve_feedback_flag,
     respond_to_pre_alert,
     run_case_ranking,
     send_material_pre_alert_update,
     submit_crew_event,
+    submit_hospital_readiness_report,
 )
+from matching import AcceptancePrior, compute_freshness, compute_p_prior, config_from_dict
 
 
 def _extract_idempotency_key(request) -> str | None:
@@ -664,3 +676,167 @@ class CaseAmbulanceAdvanceView(APIView):
                 status=exc.http_status,
             )
         return Response({"ambulance": AmbulanceStateSerializer(amb).data})
+
+
+class HospitalReadinessView(APIView):
+    """GET/POST /api/hospital/readiness/ — own-hospital readiness view & self-update form."""
+
+    permission_classes = [IsAuthenticated, IsHospitalUser]
+
+    def get(self, request):
+        profile = get_user_profile(request.user)
+        hosp = profile.hospital
+        reports = ReadinessReport.objects.filter(hospital=hosp).order_by("-reported_at", "-id")[:10]
+        flags = ReadinessFeedbackFlag.objects.filter(
+            hospital=hosp, status=ReadinessFeedbackFlag.Status.OPEN
+        ).order_by("-created_at", "-id")
+        return Response(
+            {
+                "hospital_code": hosp.code,
+                "hospital_name": hosp.name,
+                "simulated": True,
+                "latest": ReadinessReportSerializer(reports[0]).data if reports else None,
+                "history": ReadinessReportSerializer(reports, many=True).data,
+                "open_flags": ReadinessFeedbackFlagSerializer(flags, many=True).data,
+            }
+        )
+
+    def post(self, request):
+        serializer = ReadinessUpdateInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            report = submit_hospital_readiness_report(
+                actor=request.user,
+                icu_status=serializer.validated_data["icu_status"],
+                specialist_status=serializer.validated_data["specialist_status"],
+                resource_statuses=serializer.validated_data.get("resource_statuses", {}),
+                target_hospital_code=serializer.validated_data.get("hospital_code") or None,
+            )
+        except PreAlertWorkflowError as exc:
+            return Response(
+                {"error_code": exc.code, "detail": exc.message},
+                status=exc.http_status,
+            )
+        return Response(ReadinessReportSerializer(report).data, status=status.HTTP_201_CREATED)
+
+
+class DispatchReadinessOverviewView(APIView):
+    """GET /api/dispatch/readiness-overview/ — readiness, priors, flags & advisory soft-holds."""
+
+    permission_classes = [IsAuthenticated, IsDispatcherOrAdmin]
+
+    def get(self, request):
+        exclude_case_id = request.query_params.get("exclude_case_id", "").strip()
+        exclude_case = (
+            EmergencyCase.objects.filter(case_id=exclude_case_id).first()
+            if exclude_case_id
+            else None
+        )
+        soft_holds = get_advisory_soft_holds(exclude_case=exclude_case)
+        now = timezone.now()
+        cfg_obj = get_active_config_version()
+        matching_cfg = config_from_dict(cfg_obj.payload)
+
+        rows = []
+        hospitals = (
+            Hospital.objects.filter(active=True)
+            .prefetch_related("readiness_reports", "feedback_flags")
+            .order_by("code")
+        )
+        for hosp in hospitals:
+            latest = hosp.readiness_reports.order_by("-reported_at", "-id").first()
+            from matching import ReadinessReport as MatchingRR, IcuStatus as MIcu, ResourceStatus as MRes
+
+            m_rr = (
+                MatchingRR(
+                    reported_at=latest.reported_at,
+                    updated_by=latest.updated_by,
+                    icu_status=MIcu(latest.icu_status),
+                    specialist_status=MRes(latest.specialist_status),
+                    simulated=True,
+                )
+                if latest
+                else None
+            )
+            fresh = compute_freshness(m_rr, now, matching_cfg.freshness)
+            p_prior, succ, trials = compute_p_prior(
+                AcceptancePrior(successes=hosp.prior_successes, trials=hosp.prior_trials, simulated=True),
+                matching_cfg.acceptance,
+            )
+            open_flags = [
+                f for f in hosp.feedback_flags.all() if f.status == ReadinessFeedbackFlag.Status.OPEN
+            ]
+            rows.append(
+                {
+                    "hospital_code": hosp.code,
+                    "short_name": hosp.short_name,
+                    "latest_readiness": ReadinessReportSerializer(latest).data if latest else None,
+                    "freshness_state": fresh.state.value,
+                    "report_age_minutes": round(fresh.age_minutes, 1) if fresh.age_minutes is not None else None,
+                    "prior_successes": succ,
+                    "prior_trials": trials,
+                    "p_prior_heuristic": round(p_prior, 3),
+                    "prior_simulated": hosp.prior_simulated,
+                    "open_flags": ReadinessFeedbackFlagSerializer(open_flags, many=True).data,
+                    "advisory_soft_hold": soft_holds.get(hosp.code),
+                }
+            )
+        return Response(
+            {
+                "evaluated_at": now.isoformat(),
+                "excluded_case_id": exclude_case.case_id if exclude_case else None,
+                "simulated": True,
+                "hospitals": rows,
+            }
+        )
+
+
+class HospitalFeedbackFlagsView(APIView):
+    """GET /api/hospitals/{code}/feedback-flags/ — object-scoped feedback flags."""
+
+    permission_classes = [IsAuthenticated, CanAccessHospital]
+
+    def get(self, request, code: str):
+        hospital = get_object_or_404(Hospital, code=code)
+        self.check_object_permissions(request, hospital)
+        flags = ReadinessFeedbackFlag.objects.filter(hospital=hospital).order_by("-created_at", "-id")
+        return Response(ReadinessFeedbackFlagSerializer(flags, many=True).data)
+
+
+class FeedbackFlagResolveView(APIView):
+    """POST /api/feedback-flags/{flag_id}/resolve/ — acknowledge or resolve a feedback flag."""
+
+    permission_classes = [IsAuthenticated, IsDispatcherOrAdmin]
+
+    def post(self, request, flag_id: int):
+        new_status = (
+            request.data.get("status", "RESOLVED") if isinstance(request.data, dict) else "RESOLVED"
+        )
+        try:
+            flag = resolve_feedback_flag(flag_id=flag_id, actor=request.user, new_status=new_status)
+        except PreAlertWorkflowError as exc:
+            return Response(
+                {"error_code": exc.code, "detail": exc.message},
+                status=exc.http_status,
+            )
+        return Response(ReadinessFeedbackFlagSerializer(flag).data)
+
+
+class HospitalReliabilityView(APIView):
+    """GET /api/hospitals/{code}/reliability/ — object-scoped simulated outcome history."""
+
+    permission_classes = [IsAuthenticated, CanAccessHospital]
+
+    def get(self, request, code: str):
+        hospital = get_object_or_404(Hospital, code=code)
+        self.check_object_permissions(request, hospital)
+        outcomes = HospitalReliabilityOutcome.objects.filter(hospital=hospital).order_by("-recorded_at", "-id")
+        return Response(
+            {
+                "hospital_code": hospital.code,
+                "prior_successes": hospital.prior_successes,
+                "prior_trials": hospital.prior_trials,
+                "prior_simulated": hospital.prior_simulated,
+                "outcomes": HospitalReliabilityOutcomeSerializer(outcomes, many=True).data,
+            }
+        )

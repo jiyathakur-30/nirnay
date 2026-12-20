@@ -68,6 +68,7 @@ export default function RankingPanel({
   updateLoading,
   updateMessage,
   updateError,
+  readinessOverview = {},
 }) {
   const allRows = ranking
     ? [...(ranking.eligible || []), ...(ranking.excluded || [])]
@@ -310,6 +311,7 @@ export default function RankingPanel({
           <div className="candidate-list">
             {ranking.eligible.map((row) => {
               const isSel = selectedRow?.hospital_code === row.hospital_code;
+              const ov = readinessOverview[row.hospital_code];
               return (
                 <div
                   key={row.hospital_code}
@@ -320,7 +322,7 @@ export default function RankingPanel({
                     <span className="row-name">
                       #{row.rank} {row.hospital_code} · {row.hospital_short_name}
                     </span>
-                    <div style={{ display: "flex", gap: "0.3rem" }}>
+                    <div style={{ display: "flex", gap: "0.3rem", flexWrap: "wrap", justifyContent: "flex-end" }}>
                       {row.plan_role === "Plan A" && (
                         <span className="pill pill-plan-a">A</span>
                       )}
@@ -332,6 +334,29 @@ export default function RankingPanel({
                       </span>
                     </div>
                   </div>
+                  {(ov?.open_flags?.length > 0 || ov?.advisory_soft_hold) && (
+                    <div style={{ display: "flex", gap: "0.3rem", flexWrap: "wrap", marginBottom: "0.2rem" }}>
+                      {ov?.open_flags?.map((f) => (
+                        <span
+                          key={f.id}
+                          className={
+                            f.flag_type === "REVIEW_CAPABILITY_PROFILE"
+                              ? "pill pill-excluded"
+                              : "pill pill-stale"
+                          }
+                        >
+                          {f.flag_type === "REVIEW_CAPABILITY_PROFILE"
+                            ? "Review Profile"
+                            : "Verify Capacity"}
+                        </span>
+                      ))}
+                      {ov?.advisory_soft_hold && (
+                        <span className="pill pill-simulated">
+                          {ov.advisory_soft_hold.concurrent_active_cases} concurrent · Advisory
+                        </span>
+                      )}
+                    </div>
+                  )}
                   <div className="row-metrics mono">
                     <div>
                       ETA<strong>{Number(row.eta_minutes).toFixed(1)}m</strong>
@@ -387,7 +412,13 @@ export default function RankingPanel({
         </>
       )}
 
-      {selectedRow && <WhyHospitalPanel row={selectedRow} ranking={ranking} />}
+      {selectedRow && (
+        <WhyHospitalPanel
+          row={selectedRow}
+          ranking={ranking}
+          overviewRow={readinessOverview[selectedRow.hospital_code] || null}
+        />
+      )}
 
       {ranking && (
         <div className="disclaimer-box">

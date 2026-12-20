@@ -21,10 +21,15 @@ from dispatch.views import (
     ConfigVersionView,
     CrewActiveCaseView,
     DispatchAlertsView,
+    DispatchReadinessOverviewView,
     FallbackDecideView,
+    FeedbackFlagResolveView,
     HospitalDetailView,
+    HospitalFeedbackFlagsView,
     HospitalInboxView,
     HospitalListView,
+    HospitalReadinessView,
+    HospitalReliabilityView,
     PreAlertRespondView,
 )
 
@@ -76,6 +81,27 @@ urlpatterns = [
     ),
     path("crew/active-case/", CrewActiveCaseView.as_view(), name="crew-active-case"),
     path("hospital/inbox/", HospitalInboxView.as_view(), name="hospital-inbox"),
+    path("hospital/readiness/", HospitalReadinessView.as_view(), name="hospital-readiness"),
+    path(
+        "dispatch/readiness-overview/",
+        DispatchReadinessOverviewView.as_view(),
+        name="dispatch-readiness-overview",
+    ),
+    path(
+        "hospitals/<str:code>/feedback-flags/",
+        HospitalFeedbackFlagsView.as_view(),
+        name="hospital-feedback-flags",
+    ),
+    path(
+        "hospitals/<str:code>/reliability/",
+        HospitalReliabilityView.as_view(),
+        name="hospital-reliability",
+    ),
+    path(
+        "feedback-flags/<int:flag_id>/resolve/",
+        FeedbackFlagResolveView.as_view(),
+        name="feedback-flag-resolve",
+    ),
     path(
         "pre-alerts/<int:pre_alert_id>/respond/",
         PreAlertRespondView.as_view(),

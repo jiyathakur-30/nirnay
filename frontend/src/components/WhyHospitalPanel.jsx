@@ -5,7 +5,7 @@ function formatAge(ageMin) {
   return `${Number(ageMin).toFixed(0)} min ago`;
 }
 
-export default function WhyHospitalPanel({ row, ranking }) {
+export default function WhyHospitalPanel({ row, ranking, overviewRow }) {
   if (!row) return null;
 
   return (
@@ -53,6 +53,11 @@ export default function WhyHospitalPanel({ row, ranking }) {
             <span className="kv-label">Readiness</span>
             <span>
               {row.freshness_state} · {formatAge(row.report_age_minutes)}
+              {overviewRow?.latest_readiness
+                ? ` · ${overviewRow.latest_readiness.updated_by} (${new Date(
+                    overviewRow.latest_readiness.reported_at
+                  ).toLocaleTimeString()})`
+                : ""}
             </span>
 
             <span className="kv-label">Capabilities</span>
@@ -60,6 +65,22 @@ export default function WhyHospitalPanel({ row, ranking }) {
               {(row.matched_capabilities || []).join(", ") || "—"}
             </span>
           </div>
+
+          {overviewRow?.open_flags?.length > 0 && (
+            <div className="banner banner-warn" style={{ marginBottom: "0.45rem" }}>
+              <strong>Feedback flag:</strong>{" "}
+              {overviewRow.open_flags.map((f) => f.reason).join(" | ")}
+            </div>
+          )}
+
+          {overviewRow?.advisory_soft_hold && (
+            <div className="banner banner-info" style={{ marginBottom: "0.45rem" }}>
+              <strong>ADVISORY / SIMULATED:</strong>{" "}
+              {overviewRow.advisory_soft_hold.concurrent_active_cases} other
+              active case(s) at this hospital. Does not block capacity or change
+              eligibility.
+            </div>
+          )}
 
           {row.warnings && row.warnings.length > 0 && (
             <div className="banner banner-warn" style={{ marginBottom: "0.45rem" }}>

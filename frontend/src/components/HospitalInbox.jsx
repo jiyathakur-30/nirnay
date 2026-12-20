@@ -1,5 +1,10 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { fetchHospitalInbox, respondToPreAlert } from "../api.js";
+import {
+  fetchHospitalInbox,
+  fetchHospitalReadiness,
+  respondToPreAlert,
+  submitHospitalReadiness,
+} from "../api.js";
 
 const POLL_INTERVAL_MS = 2500;
 
@@ -42,14 +47,28 @@ export default function HospitalInbox({ user, onLogout, onUnauthorized }) {
   const [notes, setNotes] = useState({});
   const [lastPollAt, setLastPollAt] = useState(null);
 
+  const [readinessData, setReadinessData] = useState(null);
+  const [icuStatus, setIcuStatus] = useState("Green");
+  const [specStatus, setSpecStatus] = useState("Available");
+  const [savingReadiness, setSavingReadiness] = useState(false);
+  const [readinessNotice, setReadinessNotice] = useState("");
+
   const loadInbox = useCallback(async () => {
     try {
-      const data = await fetchHospitalInbox(onUnauthorized);
+      const [data, rData] = await Promise.all([
+        fetchHospitalInbox(onUnauthorized),
+        fetchHospitalReadiness(onUnauthorized),
+      ]);
       setHospitalInfo({
         hospital_code: data.hospital_code,
         hospital_name: data.hospital_name,
       });
       setPreAlerts(data.pre_alerts || []);
+      setReadinessData(rData);
+      if (rData?.latest) {
+        setIcuStatus((prev) => prev || rData.latest.icu_status);
+        setSpecStatus((prev) => prev || rData.latest.specialist_status);
+      }
       setError("");
       setLastPollAt(new Date());
     } catch (err) {
@@ -60,6 +79,27 @@ export default function HospitalInbox({ user, onLogout, onUnauthorized }) {
       setLoading(false);
     }
   }, [onUnauthorized]);
+
+  const handleSaveReadiness = async (e) => {
+    e.preventDefault();
+    setSavingReadiness(true);
+    setReadinessNotice("");
+    setError("");
+    try {
+      await submitHospitalReadiness(
+        { icu_status: icuStatus, specialist_status: specStatus },
+        onUnauthorized
+      );
+      setReadinessNotice("Readiness report saved (SIMULATED).");
+      await loadInbox();
+    } catch (err) {
+      if (err.status !== 401) {
+        setError(err.message);
+      }
+    } finally {
+      setSavingReadiness(false);
+    }
+  };
 
   useEffect(() => {
     loadInbox();
@@ -132,6 +172,86 @@ export default function HospitalInbox({ user, onLogout, onUnauthorized }) {
           </p>
 
           {error && <div className="banner banner-error">{error}</div>}
+          {readinessNotice && <div className="banner banner-info">{readinessNotice}</div>}
+
+          <div className="inbox-card" style={{ marginBottom: "1rem" }}>
+            <div className="row-top" style={{ marginBottom: "0.4rem" }}>
+              <strong style={{ fontSize: "12px", color: "var(--gold)" }}>
+                Readiness Self-Update · {hospitalInfo.hospital_code}
+              </strong>
+              <span className="pill pill-simulated">SIMULATED</span>
+            </div>
+
+            {readinessData?.latest && (
+              <div className="helper-text" style={{ marginTop: 0 }}>
+                Latest: ICU <strong>{readinessData.latest.icu_status}</strong> ·
+                Specialist <strong>{readinessData.latest.specialist_status}</strong> ·
+                by {readinessData.latest.updated_by} at{" "}
+                {new Date(readinessData.latest.reported_at).toLocaleTimeString()}
+              </div>
+            )}
+
+            {readinessData?.open_flags?.length > 0 && (
+              <div className="banner banner-warn" style={{ marginBottom: "0.55rem" }}>
+                <strong>Open review flag:</strong>{" "}
+                {readinessData.open_flags.map((f) => f.reason).join(" | ")}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveReadiness}>
+              <div className="field-row">
+                <div className="field">
+                  <label htmlFor="r-icu">ICU Readiness</label>
+                  <select
+                    id="r-icu"
+                    value={icuStatus}
+                    onChange={(e) => setIcuStatus(e.target.value)}
+                  >
+                    <option value="Green">Green</option>
+                    <option value="Amber">Amber</option>
+                    <option value="Red">Red</option>
+                    <option value="Unknown">Unknown</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="r-spec">Specialist</label>
+                  <select
+                    id="r-spec"
+                    value={specStatus}
+                    onChange={(e) => setSpecStatus(e.target.value)}
+                  >
+                    <option value="Available">Available</option>
+                    <option value="Unavailable">Unavailable</option>
+                    <option value="Unknown">Unknown</option>
+                  </select>
+                </div>
+              </div>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={savingReadiness}
+              >
+                {savingReadiness ? "Saving..." : "Save Readiness Update"}
+              </button>
+            </form>
+
+            {readinessData?.history?.length > 1 && (
+              <details className="details-block">
+                <summary>Previous reports ({readinessData.history.length - 1})</summary>
+                <div className="audit-mini" style={{ marginTop: "0.35rem" }}>
+                  {readinessData.history.slice(1).map((r) => (
+                    <div className="audit-entry" key={r.id}>
+                      <span className="mono">
+                        ICU {r.icu_status} · Spec {r.specialist_status} · {r.updated_by}
+                      </span>
+                      <span>{new Date(r.reported_at).toLocaleTimeString()}</span>
+                    </div>
+                  ))}
+                </div>
+              </details>
+            )}
+          </div>
+
           {loading && <div className="banner">Loading pre-alerts...</div>}
 
           {!loading && preAlerts.length === 0 && (

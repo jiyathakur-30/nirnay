@@ -16,6 +16,7 @@ import {
   fetchHospitals,
   fetchMe,
   fetchRankedHospitals,
+  fetchReadinessOverview,
   getStoredToken,
   getStoredUser,
   login,
@@ -64,6 +65,7 @@ export default function App() {
   const [updateLoading, setUpdateLoading] = useState(false);
   const [updateMessage, setUpdateMessage] = useState("");
   const [updateError, setUpdateError] = useState("");
+  const [readinessOverview, setReadinessOverview] = useState({});
   const [confirmLoading, setConfirmLoading] = useState(false);
   const [confirmError, setConfirmError] = useState("");
   const [auditEvents, setAuditEvents] = useState([]);
@@ -99,14 +101,18 @@ export default function App() {
   const loadWorkspaceData = useCallback(async () => {
     setBootstrapError("");
     try {
-      const [cfg, hospList, ambList] = await Promise.all([
+      const [cfg, hospList, ambList, ovData] = await Promise.all([
         fetchConfigVersion(handleUnauthorized),
         fetchHospitals(handleUnauthorized),
         fetchAmbulances(handleUnauthorized),
+        fetchReadinessOverview("", handleUnauthorized),
       ]);
       setConfigMeta(cfg);
       setHospitals(hospList);
       setAmbulances(ambList);
+      const map = {};
+      for (const row of ovData?.hospitals || []) map[row.hospital_code] = row;
+      setReadinessOverview(map);
     } catch (err) {
       if (err.status !== 401) {
         setBootstrapError(err.message);
@@ -158,7 +164,7 @@ export default function App() {
 
     const pollOnce = async () => {
       try {
-        const [caseData, auditData, alertsData, fallbacksData, crewData, ambData] =
+        const [caseData, auditData, alertsData, fallbacksData, crewData, ambData, ovData] =
           await Promise.all([
             fetchCase(caseId, handleUnauthorized),
             fetchCaseAudit(caseId, handleUnauthorized),
@@ -166,6 +172,7 @@ export default function App() {
             fetchCaseFallbacks(caseId, handleUnauthorized),
             fetchCaseCrewEvents(caseId, handleUnauthorized),
             fetchCaseAmbulance(caseId, handleUnauthorized),
+            fetchReadinessOverview(caseId, handleUnauthorized),
           ]);
         if (cancelled) return;
         setActiveCase(caseData);
@@ -174,6 +181,9 @@ export default function App() {
         setFallbacks(fallbacksData || []);
         setCrewEvents(crewData || []);
         setAmbulance(ambData?.ambulance || null);
+        const ovMap = {};
+        for (const row of ovData?.hospitals || []) ovMap[row.hospital_code] = row;
+        setReadinessOverview(ovMap);
         setLastPollAt(new Date());
 
         try {
@@ -590,6 +600,7 @@ export default function App() {
           updateLoading={updateLoading}
           updateMessage={updateMessage}
           updateError={updateError}
+          readinessOverview={readinessOverview}
         />
       </main>
     </div>

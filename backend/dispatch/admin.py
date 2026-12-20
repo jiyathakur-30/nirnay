@@ -11,8 +11,10 @@ from dispatch.models import (
     FallbackProposal,
     Hospital,
     HospitalCapability,
+    HospitalReliabilityOutcome,
     PreAlert,
     RankingSnapshot,
+    ReadinessFeedbackFlag,
     ReadinessReport,
     UserProfile,
 )
@@ -43,3 +45,5 @@ admin.site.register(PreAlert)
 admin.site.register(DispatchDecision)
 admin.site.register(FallbackProposal)
 admin.site.register(CrewEvent)
+admin.site.register(HospitalReliabilityOutcome)
+admin.site.register(ReadinessFeedbackFlag)
