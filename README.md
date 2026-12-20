@@ -19,6 +19,8 @@ NIRNAY is a dispatcher-centred ambulance destination decision-support hackathon 
 
 ## Architecture & Technology Stack
 
+**How ranking works (plain English):** First, NIRNAY filters out hospitals that lack required static capabilities (or have a fresh report explicitly marking a required resource unavailable); stale or missing readiness never silently excludes a hospital. Next, each eligible hospital is scored by expected time: static road ETA plus a refusal penalty weighted by how unlikely the hospital is to accept. That acceptance score blends the hospital's reported readiness (discounted as it ages) with its simulated historical acceptance prior. All parameters and prototype assumptions are documented in [docs/phase0_decisions.md](docs/phase0_decisions.md).
+
 See [docs/architecture.md](docs/architecture.md) for the full Mermaid component diagram and layer boundaries.
 
 | Layer | Stack | Role |
@@ -209,6 +211,8 @@ Full report: [sim/results/evaluation_report.md](sim/results/evaluation_report.md
 | **B2** (OSRM ETA) | 21.99 | 75.10 | 25.0% | 2.375 | 75.0% |
 | **B3** (capable ETA-only) | 19.37 | 68.41 | 5.0% | 2.000 | 75.0% |
 | **NIRNAY** (`default_v1`) | **15.02** | **60.41** | **2.5%** | **1.625** | **82.5%** |
+
+*B1 top-1 stability is 100% by construction (deterministic road-distance ranking).*
 
 Head-to-head vs **B3**: `12` wins, `23` ties, **`5` losses** (`S14 +8.00 m`, `S27 +8.00 m`, `S28 +8.00 m`, `S18 +1.75 m`, `S09 +0.57 m`).
 *Disclosure:* 40 synthetic scenarios illustrate prototype behavior and failure modes — **not** statistically conclusive, and **not** a claim of real-world time savings or mortality reduction.
