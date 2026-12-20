@@ -13,9 +13,17 @@ RUN npm run build
 FROM debian:bullseye-slim AS osrm-data
 ARG OSRM_DATA_URL
 ARG OSRM_DATA_SHA256
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates curl tar gzip \
-    && rm -rf /var/lib/apt/lists/*
+RUN set -eux; \
+    rm -f /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; \
+    printf '%s\n' \
+      'deb [check-valid-until=no] http://archive.debian.org/debian bullseye main' \
+      'deb [check-valid-until=no] http://archive.debian.org/debian bullseye-updates main' \
+      'deb [check-valid-until=no] http://archive.debian.org/debian-security bullseye-security main' \
+      > /etc/apt/sources.list; \
+    apt-get -o Acquire::Check-Valid-Until=false update; \
+    apt-get install -y --no-install-recommends \
+      ca-certificates curl tar gzip; \
+    rm -rf /var/lib/apt/lists/*
 RUN test -n "${OSRM_DATA_URL}" || (echo "ERROR: Build arg OSRM_DATA_URL is required." >&2 && exit 1)
 RUN test -n "${OSRM_DATA_SHA256}" || (echo "ERROR: Build arg OSRM_DATA_SHA256 is required." >&2 && exit 1)
 RUN set -eux; \
@@ -39,7 +47,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     OSRM_BASE_URL=http://127.0.0.1:5000 \
     PORT=10000
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN set -eux; \
+    rm -f /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; \
+    printf '%s\n' \
+      'deb [check-valid-until=no] http://archive.debian.org/debian bullseye main' \
+      'deb [check-valid-until=no] http://archive.debian.org/debian bullseye-updates main' \
+      'deb [check-valid-until=no] http://archive.debian.org/debian-security bullseye-security main' \
+      > /etc/apt/sources.list; \
+    apt-get -o Acquire::Check-Valid-Until=false update; \
+    apt-get install -y --no-install-recommends \
       curl \
       libboost-program-options1.74.0 \
       libboost-filesystem1.74.0 \
@@ -50,8 +66,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libzstd1 \
       zlib1g \
       libstdc++6 \
-      libgcc-s1 \
-    && rm -rf /var/lib/apt/lists/*
+      libgcc-s1; \
+    rm -rf /var/lib/apt/lists/*
 
 COPY --from=osrm-bin /usr/local/bin/osrm-routed /usr/local/bin/osrm-routed
 
