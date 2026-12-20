@@ -1,0 +1,2 @@
+# matching/ has zero runtime dependencies (Python standard library only).
+pytest==9.2.0
