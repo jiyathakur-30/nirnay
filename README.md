@@ -1,6 +1,6 @@
 # NIRNAY — Golden-Hour Ambulance Routing & Hospital Pre-Alert (Mumbai MVP)
 
-Demo video: <PLACEHOLDER_LINK>  |  Screenshots: docs/screenshots/
+Screenshots: [docs/screenshots/](docs/screenshots/)
 
 > *“Nearest nahi, ready hospital.”*
 
